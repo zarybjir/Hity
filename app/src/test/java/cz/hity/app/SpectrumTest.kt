@@ -65,6 +65,26 @@ class SpectrumTest {
         assertTrue(s.bands.all { it < 0.01f } && s.level < 0.01f)
     }
 
+    @Test fun `hudba z mikrofonu dava stejne udery a ticho nic`() {
+        fun room(seconds: Int, sound: (Int) -> Float): Spectrum {
+            val s = Spectrum().apply { tune(true) }
+            for (i in 0 until 60 * seconds) {
+                s.listen(ShortArray(1024) { k -> sound(i * 735 + k).toInt().toShort() }, 44100, 1 / 60f)
+                s.step(1 / 60f, true)
+            }
+            return s
+        }
+        val noise = Random(5)
+        for (loud in listOf(12000f, 600f)) { // blízko a daleko od reproduktoru
+            val s = room(20) { n -> val t = n / 44100f; loud * (exp(-9 * (t % 0.5f)) * sin(2 * PI.toFloat() * 90 * t) + 0.2f * sin(2 * PI.toFloat() * 440 * t)) + 20 * (noise.nextFloat() - 0.5f) }
+            assertTrue(s.heard)
+            assertEquals(40f, s.hits.toFloat(), 4f)
+        }
+        val still = room(5) { 0f }
+        assertTrue(!still.heard && still.hits == 0)
+        assertTrue(!room(5) { 30 * (noise.nextFloat() - 0.5f) }.heard)
+    }
+
     @Test fun `sila se dopocita z prumeru`() {
         val noise = Random(7)
         val real = List(400) { 0.02f + 0.3f * exp(-0.3f * (it % 23)) + 0.02f * noise.nextFloat() } // úder každých 23 kousků

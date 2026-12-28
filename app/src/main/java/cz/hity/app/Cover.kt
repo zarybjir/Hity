@@ -245,7 +245,8 @@ object Cover {
                 return b
             }
             val lights = switch({ "Podle hudby: " + board.hearing }) {
-                if (Beat.permitted(ctx)) { Beat.set(ctx, !Beat.allowed(ctx)); board.relight() }
+                // Poslech jde zapnout jen z otevřené aplikace, stůl se potom sám vrátí.
+                if (Beat.allowed(ctx)) { Beat.set(ctx, false); Listening.stop(ctx); board.relight() }
                 else ctx.startActivity(Intent(ctx, MainActivity::class.java).putExtra(MainActivity.SOUND, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             }
             val prefs = ctx.getSharedPreferences("nastaveni", Context.MODE_PRIVATE)
@@ -350,6 +351,7 @@ object Cover {
         p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         ctx.getSystemService(WindowManager::class.java).addView(box, p)
         view = box
+        Listening.start(ctx)
     }
 
     /** Okno zmizí až v MainActivity, aby mezitím nebyl vidět přehrávač. */
@@ -360,7 +362,7 @@ object Cover {
     }
 
     fun hide(ctx: Context) {
-        view?.let { ctx.applicationContext.getSystemService(WindowManager::class.java).removeView(it) }
+        view?.let { ctx.applicationContext.getSystemService(WindowManager::class.java).removeView(it); Listening.stop(ctx) }
         view = null
         note = null
         hint = ""

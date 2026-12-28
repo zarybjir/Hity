@@ -69,6 +69,33 @@ class Spectrum {
     @Volatile var heard = false
         private set
 
+    private var low = LOW
+    private var span = SPAN
+    private var narrow = ByteArray(0)
+
+    /** Jiný zdroj zvuku, měřítko se učí znovu. Reproduktor telefonu nehraje hluboké tóny, sloupce z mikrofonu proto začínají výš. */
+    @Synchronized fun tune(room: Boolean) {
+        low = if (room) 130f else LOW
+        span = LOW * SPAN / low
+        usual.fill(QUIET); mean.fill(1e-4f); rise.fill(0f)
+        before = Array(3) { FloatArray(0) }
+        top = QUIET; short = QUIET; most = 0f; age = 0f
+    }
+
+    /** Totéž co [hear] pro 16bitový zvuk z mikrofonu. Šum tiché místnosti se nepočítá. */
+    fun listen(sound: ShortArray, rate: Int, span: Float) {
+        var shift = 0f
+        for (v in sound) shift += v
+        shift /= sound.size
+        var sum = 0f; var peak = 1f
+        for (v in sound) { val d = v - shift; sum += d * d; peak = max(peak, abs(d)) }
+        val rms = sqrt(sum / sound.size)
+        if (rms < SILENT) return
+        if (narrow.size != sound.size) narrow = ByteArray(sound.size)
+        for (i in sound.indices) narrow[i] = (128 + ((sound[i] - shift) / peak * 127).roundToInt()).toByte()
+        hear(narrow, rate, span, rms / 32768)
+    }
+
     /** Nová skladba: měřítko se naučí znovu. */
     @Synchronized fun reset() { age = 0f; top = QUIET; most = 0f }
 
@@ -115,8 +142,8 @@ class Spectrum {
         var loudest = QUIET
         val db = FloatArray(BANDS)
         for (b in 0 until BANDS) {
-            val from = LOW * SPAN.pow(b / BANDS.toFloat()) / width
-            val to = LOW * SPAN.pow((b + 1) / BANDS.toFloat()) / width
+            val from = low * this.span.pow(b / BANDS.toFloat()) / width
+            val to = low * this.span.pow((b + 1) / BANDS.toFloat()) / width
             var v = max(at(from), at((from + to) / 2))
             for (i in from.toInt() + 1..min(half - 1, to.toInt())) v = max(v, re[i])
             db[b] = 20 * log10(v + 1e-6f) + b * 0.28f // výšky mají přirozeně méně energie
@@ -227,6 +254,7 @@ class Spectrum {
         private const val LOW = 45f
         private const val SPAN = 250f // nejvyšší kmitočet je LOW * SPAN
         private val EDGE = floatArrayOf(40f, 150f, 2200f, 11000f)
+        const val SILENT = 12f // z rozsahu 32768
         private val REST = floatArrayOf(0.2f, 0.18f, 0.09f)
         private val FADE = floatArrayOf(0.2f, 0.16f, 0.08f)
     }

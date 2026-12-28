@@ -1,6 +1,7 @@
 package cz.hity.app
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -13,8 +14,12 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.media.audiofx.Visualizer
+import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import android.view.View
@@ -23,23 +28,28 @@ import kotlin.math.ceil
 import kotlin.math.max
 
 /**
- * Zvuk telefonu pro vizualizaci. Vyžaduje oprávnění a zapnutou volbu, jinak se obraz jen klidně vlní.
- * Android každý kousek zvuku zesílí naplno, takže v něm údery zanikají. Skutečnou sílu proto doplňuje jeho měření hlasitosti,
- * které je přesné i při ztlumeném telefonu.
+ * Zvuk pro vizualizaci. Vyžaduje oprávnění a zapnutou volbu, jinak se obraz jen klidně vlní.
+ * Nejdřív se čte přímo výstup telefonu. Některé telefony ho jiným aplikacím nedají, potom se hudba poslouchá mikrofonem.
  */
 class Beat(private val ctx: Context) {
     val spectrum = Spectrum()
     private val audio = ctx.getSystemService(AudioManager::class.java)
     @Volatile private var reader: Reader? = null
     @Volatile private var playing = false
+    @Volatile private var fault = "" // poslední chyba zdroje zvuku
     private var checkedAt = 0L
     private var triedAt = 0L
     private var silentSince = 0L
 
-    /** Čte zvuk častěji, než telefon připravuje nové kousky, a nezávisle na rychlosti kreslení. */
-    private inner class Reader(private val v: Visualizer) : Thread("zvuk") {
+    private abstract inner class Reader : Thread("zvuk") {
         @Volatile var run = true
+    }
 
+    /**
+     * Výstup telefonu. Android každý kousek zesílí naplno, takže v něm údery zanikají. Skutečnou sílu proto doplňuje jeho
+     * měření hlasitosti, které je přesné i při ztlumeném telefonu. Čte se častěji, než telefon připravuje nové kousky.
+     */
+    private inner class Direct(private val v: Visualizer) : Reader() {
         override fun run() {
             val pcm = ByteArray(v.captureSize)
             val measured = Visualizer.MeasurementPeakRms()
@@ -68,17 +78,68 @@ class Beat(private val ctx: Context) {
         }
     }
 
+    /** Hudba z reproduktoru přes mikrofon. Zvuk se hned rozebere a zahodí. */
+    private inner class Room(private val mic: AudioRecord) : Reader() {
+        override fun run() {
+            val piece = ShortArray(512)
+            val sound = ShortArray(1024)
+            try {
+                mic.startRecording()
+                while (run) {
+                    val n = mic.read(piece, 0, piece.size)
+                    if (n < 0) { fault = "M$n"; break }
+                    if (n == 0) { sleep(20); continue }
+                    if (!playing) continue
+                    System.arraycopy(sound, n, sound, 0, sound.size - n)
+                    System.arraycopy(piece, 0, sound, sound.size - n, n)
+                    spectrum.listen(sound, mic.sampleRate, n / mic.sampleRate.toFloat())
+                    if (!spectrum.heard) fault = if (Build.VERSION.SDK_INT >= 29 && mic.activeRecordingConfiguration?.isClientSilenced == true) "MT" else "M0"
+                }
+            } catch (e: Exception) {
+                Log.w("Hity", "Poslech mikrofonem skončil", e)
+                fault = "MX"
+            }
+            runCatching { mic.stop() }
+            mic.release()
+        }
+    }
+
+    private fun direct(): Reader {
+        val v = Visualizer(0)
+        try {
+            v.enabled = false
+            v.captureSize = 1024.coerceIn(Visualizer.getCaptureSizeRange()[0], Visualizer.getCaptureSizeRange()[1])
+            check(v.setEnabled(true) == Visualizer.SUCCESS)
+        } catch (e: Exception) { v.release(); throw e }
+        fault = "V0"
+        return Direct(v)
+    }
+
+    @SuppressLint("MissingPermission") // kontroluje start()
+    private fun room(): Reader {
+        // Zdroj bez úprav pro řeč, které by hudbu tlumily.
+        val source = if (audio.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) == "true") MediaRecorder.AudioSource.UNPROCESSED else MediaRecorder.AudioSource.VOICE_RECOGNITION
+        val rate = 44100
+        val least = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val mic = AudioRecord(source, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(least, 4096))
+        if (mic.state != AudioRecord.STATE_INITIALIZED) { mic.release(); error("mikrofon") }
+        return Room(mic)
+    }
+
     @Synchronized fun start() {
         if (!allowed(ctx)) return
         triedAt = SystemClock.uptimeMillis()
-        // Některé telefony čtení společného výstupu nedovolí. Starší čtení se zahodí, až když se podaří nové.
-        runCatching {
-            Visualizer(0).apply {
-                enabled = false
-                captureSize = 1024.coerceIn(Visualizer.getCaptureSizeRange()[0], Visualizer.getCaptureSizeRange()[1])
-                enabled = true
-            }
-        }.onSuccess { v -> stop(); reader = Reader(v).also { it.start() } }
+        // Starší čtení se zahodí, až když se podaří nové.
+        runCatching { if (byMic) room() else direct() }.onSuccess { r ->
+            stop()
+            spectrum.tune(byMic)
+            reader = r
+            r.start()
+        }.onFailure {
+            Log.w("Hity", "Zvuk se nepodařilo otevřít", it)
+            fault = if (byMic) "M!" else "V!"
+            triedAt -= 2000 // druhá cesta se zkusí dřív
+        }
     }
 
     @Synchronized fun stop() {
@@ -92,10 +153,15 @@ class Beat(private val ctx: Context) {
         if (now - checkedAt > 300) {
             checkedAt = now
             playing = audio.isMusicActive
-            if (playing && !spectrum.heard && now - triedAt > 6000) start()
+            if (spectrum.heard && !byMic) works = true
+            // Když zvuk nepřichází, střídají se obě cesty. Osvědčená dostane víc času, skladba může mít tichý začátek.
+            if (playing && !idle && !spectrum.heard && now - triedAt > (if (byMic || works) 8000 else 3000)) {
+                if (byMic || Listening.running) byMic = !byMic
+                start()
+            }
         }
         if (!playing || spectrum.heard) silentSince = now
-        deaf = now - silentSince > 5000
+        deaf = now - silentSince > 9000
         spectrum.step(dt, playing || idle)
     }
 
@@ -103,13 +169,17 @@ class Beat(private val ctx: Context) {
     @Volatile var deaf = false
         private set
 
-    val trouble get() = if (!permitted(ctx)) "chybí povolení" else if (!allowed(ctx)) "čtení zvuku je vypnuté" else "telefon čtení zvuku nedovolil"
+    /** Důvod pro hráče a krátký kód, podle kterého jde chybu dohledat. */
+    val trouble get() = if (!permitted(ctx)) "chybí povolení" else if (!allowed(ctx)) "volba Podle hudby je vypnutá"
+        else "telefon nepředává zvuk ani mikrofonem (kód ${Build.VERSION.SDK_INT}-$fault${if (Listening.running) "" else "-S"})"
 
     /** Stav pro nabídku. */
-    val state get() = if (!permitted(ctx)) "chybí povolení" else if (!allowed(ctx)) "vypnuto" else if (spectrum.heard) "zapnuto" else "zvuk není slyšet"
+    val state get() = if (!permitted(ctx)) "chybí povolení" else if (!allowed(ctx)) "vypnuto" else if (!spectrum.heard) "zvuk není slyšet" else if (byMic) "mikrofonem" else "zapnuto"
 
     companion object {
         const val ON = "svetla"
+        @Volatile private var byMic = false // platí i pro další skladby
+        @Volatile private var works = false
 
         fun set(ctx: Context, on: Boolean) = ctx.getSharedPreferences("nastaveni", Context.MODE_PRIVATE).edit().putBoolean(ON, on).apply()
         fun permitted(ctx: Context) = ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED

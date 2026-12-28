@@ -292,7 +292,7 @@ class MainActivity : Activity() {
         const val TOKENS = "Hráč řekne interpreta a název nahlas, než kartičku umístí. Po otočení kartičky ostatní klepnutím uznají, co bylo správně. Za každou správnou odpověď je jeden žeton. " +
             "Za ${Table.PRICE} žetony jde skladbu přeskočit přetažením kartičky na koš. Skladba, která se nespustila, se mění zdarma. Změna platí od další hry."
         const val SOUND = "zvuk"
-        private const val SOUND_USE = "Vizualizace může reagovat na právě hranou skladbu. Android k tomu vyžaduje oprávnění k mikrofonu. Zvuk se neukládá ani neodesílá. Bez oprávnění se obraz jen klidně vlní."
+        private const val SOUND_USE = "Vizualizace může reagovat na právě hranou skladbu. Potřebuje k tomu oprávnění k mikrofonu: když telefon nepředá zvuk přehrávače přímo, aplikace během hry poslouchá hudbu z reproduktoru. Zvuk se neukládá ani neodesílá. Bez oprávnění se obraz jen klidně vlní."
         const val LIGHTS = "Vypnutá vizualizace nechá jen barvu stolu. Volba Podle hudby: $SOUND_USE"
         const val VOLUME = "Hlasitost vyrovnává YouTube Music. Zapnutí: Nastavení, Přehrávání, Stálá hlasitost (Consistent volume). " +
             "Názvy se mohou podle verze lišit."
