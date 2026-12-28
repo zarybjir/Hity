@@ -35,7 +35,7 @@ fun Context.button(text: String, back: Int, front: Int, onClick: () -> Unit) = B
     setTextColor(front)
     stateListAnimator = null
     minHeight = dp(56)
-    val shape = GradientDrawable().apply { setColor(back); cornerRadius = dp(16).toFloat(); if (back == 0) { setColor(0xC82A2E48.toInt()); setStroke(dp(1), 0x66FFFFFF) } }
+    val shape = if (back == 0) glass(0xB81C2238.toInt(), 16) else GradientDrawable().apply { setColor(back); cornerRadius = dp(16).toFloat() }
     background = RippleDrawable(ColorStateList.valueOf(0x33888888), shape, GradientDrawable().apply { setColor(-1); cornerRadius = dp(16).toFloat() })
     setOnClickListener { onClick() }
 }
@@ -50,13 +50,23 @@ fun Context.chip(text: String, on: Boolean, onChange: (Boolean) -> Unit) = Check
     setPadding(dp(4), dp(4), dp(4), dp(4))
     val checked = intArrayOf(android.R.attr.state_checked)
     setTextColor(ColorStateList(arrayOf(checked, intArrayOf()), intArrayOf(INK, CREAM)))
-    fun shape(fill: Int) = GradientDrawable().apply { setColor(fill); cornerRadius = dp(12).toFloat(); setStroke(dp(1), 0x66FFFFFF) }
-    background = StateListDrawable().apply { addState(checked, shape(YELLOW)); addState(intArrayOf(), shape(0x1AFFFFFF)) }
+    fun shape(fill: Int) = glass(fill, 12)
+    background = StateListDrawable().apply { addState(checked, shape(YELLOW)); addState(intArrayOf(), shape(0x701C2238)) }
     isChecked = on
     setOnCheckedChangeListener { _, c -> onChange(c) }
 }
 
-fun Context.glass(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(14).toFloat(); setStroke(dp(1), 0x55FFFFFF) }
+fun Context.glass(color: Int, radius: Int = 14) = GradientDrawable().apply {
+    // Horní část skla je světlejší, jako by na ni dopadalo světlo.
+    fun lit(k: Float): Int {
+        fun part(shift: Int) = (color shr shift and 255).let { (it + (255 - it) * k).toInt() shl shift }
+        return (color and (0xFF shl 24)) or part(16) or part(8) or part(0)
+    }
+    orientation = GradientDrawable.Orientation.TOP_BOTTOM
+    colors = intArrayOf(lit(0.26f), lit(0.05f), color)
+    cornerRadius = dp(radius).toFloat()
+    setStroke(dp(1), 0x80E4FFFA.toInt())
+}
 
 fun share(gap: Int) = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = gap }
 

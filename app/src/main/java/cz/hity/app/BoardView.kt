@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
@@ -84,6 +85,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val shine = Matrix()
     private val text = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val box = RectF()
     private val gloss = LinearGradient(0f, -0.5f, 0f, 0.5f, 0x40FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
@@ -323,14 +325,24 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         val h = s.tall
         val y = (zoneTop + zoneBottom) / 2
         box.set(side * 0.7f, y - h, width - side * 0.7f, y + h)
-        fill.color = if (glow.bright) 0xDC14162A.toInt() else 0xB4070812.toInt()
-        canvas.drawRoundRect(box, p * 2, p * 2, fill)
-        fill.color = if (active) 0x1EFFFFFF else 0x0EFFFFFF
-        canvas.drawRoundRect(box, p * 2, p * 2, fill)
-        stroke.color = if (active) glow.color else Color.WHITE
-        stroke.alpha = if (active) (110 + 120 * level).toInt() else 40
-        stroke.strokeWidth = card * 0.012f
-        canvas.drawRoundRect(box, p * 2, p * 2, stroke)
+        val c = p * 2.4f
+        // Kouřové sklo položené na stole: stín, tmavá výplň, lesk shora a zkosená hrana.
+        fill.color = 0x0E000000
+        for (k in 5 downTo 1) canvas.drawRoundRect(box.left - k * p * 0.4f, box.top + p * 0.5f, box.right + k * p * 0.4f, box.bottom + k * p * 0.5f, c, c, fill)
+        fill.color = if (glow.bright) 0xB40F1C2A.toInt() else 0x86060A14.toInt()
+        canvas.drawRoundRect(box, c, c, fill)
+        shine.setScale(1f, h * 2); shine.postTranslate(0f, box.top)
+        GLOSS.setLocalMatrix(shine); EDGE.setLocalMatrix(shine)
+        fill.color = Color.BLACK; fill.shader = GLOSS; fill.alpha = if (active) 255 else 150
+        canvas.drawRoundRect(box, c, c, fill)
+        fill.shader = null; fill.alpha = 255
+        if (active) {
+            stroke.color = glow.color; stroke.alpha = (90 + 120 * level).toInt(); stroke.strokeWidth = card * 0.045f
+            canvas.drawRoundRect(box, c, c, stroke)
+        }
+        stroke.color = Color.BLACK; stroke.shader = EDGE; stroke.alpha = if (active) 255 else 170; stroke.strokeWidth = card * 0.016f
+        canvas.drawRoundRect(box, c, c, stroke)
+        stroke.shader = null; stroke.alpha = 255
     }
 
     private fun gap(canvas: Canvas, s: Seat) {
@@ -410,6 +422,10 @@ class BoardView(context: Context, private val table: Table, private val facing: 
     }
 
     private companion object {
+        // Lesk a hrana skleněné palety, výška se nastavuje maticí.
+        val GLOSS = LinearGradient(0f, 0f, 0f, 1f, intArrayOf(0x4CFFFFFF, 0x1EFFFFFF, 0x08FFFFFF, 0x02FFFFFF, 0x1CFFFFFF), floatArrayOf(0f, 0.16f, 0.17f, 0.8f, 1f), Shader.TileMode.CLAMP)
+        val EDGE = LinearGradient(0f, 0f, 0f, 1f, intArrayOf(0xE0FFFFFF.toInt(), 0x50C8FFF2, 0x30C8FFF2, 0xA0C8FFF2.toInt()), floatArrayOf(0f, 0.2f, 0.75f, 1f), Shader.TileMode.CLAMP)
+
         // Připravená záře, při kreslení se jen obarví a roztáhne. Kartička zabírá prostředních 0,92 / 1,26 šířky.
         val HALO: Bitmap = Bitmap.createBitmap(160, 160, Bitmap.Config.ALPHA_8).also { b ->
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { alpha = 16 }

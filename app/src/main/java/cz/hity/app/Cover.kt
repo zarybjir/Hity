@@ -270,7 +270,7 @@ object Cover {
         contentDescription = name
         minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
         setPadding(0, 0, 0, 0)
-        val circle = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xC8191C33.toInt()); setStroke(dp(1), 0x66FFFFFF) }
+        val circle = glass(0xB8141A2E.toInt()).apply { shape = GradientDrawable.OVAL }
         background = LayerDrawable(arrayOf(circle, getDrawable(if (pause) R.drawable.pause else R.drawable.play)))
     }
 
@@ -282,7 +282,7 @@ object Cover {
             addView(title, wide(0)); addView(note, wide(0))
             // Tmavší sklo, aby byl text čitelný i přes vizualizaci.
             setPadding(ctx.dp(8), ctx.dp(2), ctx.dp(8), ctx.dp(4))
-            background = GradientDrawable().apply { setColor(0xC8070812.toInt()); cornerRadius = ctx.dp(14).toFloat() }
+            background = ctx.glass(0xC0080C18.toInt())
         }
 
         fun active(t: Table) = player == null || player == t.turn

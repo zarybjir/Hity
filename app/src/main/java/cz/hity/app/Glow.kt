@@ -136,9 +136,8 @@ class Glow(ctx: Context) {
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val matrix = Matrix()
     private val pane = RectF()
-    private val sheen = Path()
-    private var sheenFill: Shader? = null
-    private var edge: Shader? = null
+    private var slab = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+    private var glint: Shader? = null
     private var turn = 0f
 
     /** Barva skladby pro mezeru a obrysy. */
@@ -166,11 +165,8 @@ class Glow(ctx: Context) {
         this.w = w
         this.h = h
         scene.size(RectF(0f, 0f, w, h), w / 2, h / 2, minOf(w, h) * 0.55f)
-        val m = 8 * dp
+        val m = 5 * dp
         pane.set(m, m, w - m, h - m)
-        sheen.rewind()
-        sheen.moveTo(w * 0.05f, 0f); sheen.lineTo(w * 0.45f, 0f); sheen.lineTo(w * 0.05f - h * 0.25f, h); sheen.lineTo(-w * 0.35f - h * 0.25f, h); sheen.close()
-        sheenFill = LinearGradient(0f, 0f, 0f, h, 0x1CFFFFFF, 0x02FFFFFF, Shader.TileMode.CLAMP)
         area.set(0f, 0f, w, h)
         small = Bitmap.createBitmap((w / SMALL).toInt() + 1, (h / SMALL).toInt() + 1, Bitmap.Config.ARGB_8888)
         smallCanvas = Canvas(small).apply { scale(small.width / w, small.height / h) }
@@ -182,7 +178,64 @@ class Glow(ctx: Context) {
             line.alpha = 30
             for (k in 1..12) { line.strokeWidth = k * 2.2f * dp; drawRoundRect(pane, 26 * dp, 26 * dp, line) }
         }
-        edge = LinearGradient(0f, 0f, w, h, intArrayOf(0xB0FFFFFF.toInt(), 0x20FFFFFF, 0x10FFFFFF, 0x80FFFFFF.toInt()), null, Shader.TileMode.CLAMP)
+        slab = Bitmap.createBitmap(max(1, w.toInt()), max(1, h.toInt()), Bitmap.Config.ARGB_8888)
+        plate(Canvas(slab))
+        glint = LinearGradient(0f, 0f, h * 0.55f, h * 0.2f, intArrayOf(0xFFFFFF, 0x30FFFFFF, 0x0CFFFFFF, 0x24FFFFFF, 0xFFFFFF), floatArrayOf(0f, 0.3f, 0.5f, 0.62f, 1f), Shader.TileMode.CLAMP)
+    }
+
+    /** Tlustá skleněná deska: nazelenalá broušená hrana, stín pod ní a ostré odlesky okna. Kreslí se jednou při změně velikosti. */
+    private fun plate(canvas: Canvas) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val l = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        val corner = 26 * dp
+        val bevel = 7 * dp
+        fun ring(inset: Float, width: Float) {
+            l.strokeWidth = width
+            val r = RectF(pane).apply { inset(inset, inset) }
+            canvas.drawRoundRect(r, corner - inset, corner - inset, l)
+        }
+        fun diagonal(vararg colors: Long) = LinearGradient(0f, 0f, w, h, IntArray(colors.size) { colors[it].toInt() }, null, Shader.TileMode.CLAMP)
+        // Rám stolu kolem desky.
+        val around = Path().apply { fillType = Path.FillType.EVEN_ODD; addRect(0f, 0f, w, h, Path.Direction.CW); addRoundRect(pane, corner, corner, Path.Direction.CW) }
+        p.color = 0x8C04060C.toInt()
+        canvas.drawPath(around, p)
+        // Lehké zabarvení skla a stín, který hrana vrhá dovnitř.
+        p.color = 0x16289C94
+        canvas.drawRoundRect(pane, corner, corner, p)
+        l.color = 0x0B000000
+        for (k in 1..9) ring(bevel + k * dp, 2f * k * dp)
+        // Odlesky okna, oříznuté broušenou hranou.
+        p.color = Color.BLACK
+        canvas.save()
+        val inside = RectF(pane).apply { inset(bevel, bevel) }
+        canvas.clipPath(Path().apply { addRoundRect(inside, corner - bevel, corner - bevel, Path.Direction.CW) })
+        fun streak(from: Float, to: Float, strong: Int, weak: Int) {
+            val lean = h * 0.42f
+            p.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(strong shl 24 or 0xFFFFFF, weak shl 24 or 0xFFFFFF, (strong * 0.45f).toInt() shl 24 or 0xFFFFFF), floatArrayOf(0f, 0.7f, 1f), Shader.TileMode.CLAMP)
+            canvas.drawPath(Path().apply { moveTo(w * from + lean, 0f); lineTo(w * to + lean, 0f); lineTo(w * to - lean, h); lineTo(w * from - lean, h); close() }, p)
+        }
+        streak(0.03f, 0.19f, 0x42, 0x0E)
+        streak(0.205f, 0.23f, 0x34, 0x0A)
+        streak(0.70f, 0.83f, 0x2E, 0x0A)
+        streak(0.845f, 0.856f, 0x2A, 0x08)
+        p.shader = LinearGradient(0f, 0f, 0f, h * 0.2f, 0x38FFFFFF, 0xFFFFFF, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w, h * 0.2f, p)
+        p.shader = null
+        canvas.restore()
+        // Broušená hrana: světlo přichází zleva shora a zespodu prosvítá zeleň skla.
+        l.color = Color.BLACK
+        l.shader = diagonal(0xB8E9FFFB, 0x5C8FD8CC, 0x46225F58, 0x6A2F8A7E, 0x9CC8FFF2)
+        ring(bevel / 2, bevel)
+        l.shader = diagonal(0xF0FFFFFF, 0x60FFFFFF, 0x30FFFFFF, 0x50FFFFFF, 0xC0FFFFFF)
+        ring(0f, 1.4f * dp)
+        l.shader = diagonal(0x70000000, 0x38103A36, 0x60FFFFFF, 0xB0FFFFFF, 0xE0FFFFFF)
+        ring(bevel, 1.2f * dp)
+        // Jiskry v rozích.
+        for ((x, y) in listOf(pane.left + corner * 0.45f to pane.top + corner * 0.45f, pane.right - corner * 0.45f to pane.bottom - corner * 0.45f)) {
+            val r = 26 * dp
+            p.shader = RadialGradient(x, y, r, intArrayOf(0xC8FFFFFF.toInt(), 0x30FFFFFF, 0xFFFFFF), floatArrayOf(0f, 0.3f, 1f), Shader.TileMode.CLAMP)
+            canvas.drawCircle(x, y, r, p)
+        }
     }
 
     private fun orb(i: Int, x: Float, y: Float, r: Float, alpha: Float) {
@@ -212,7 +265,7 @@ class Glow(ctx: Context) {
             scene.lights(motif) { i, x, y, r, a -> orb(i, x, y, r, a * fade) }
         }
         canvas.drawBitmap(small, null, area, stretch)
-        // Sklo: matný povlak, pod ním vizualizace, odlesk a hrana, na neonovém stole svítící s hudbou.
+        // Sklo: matný povlak, pod ním vizualizace, nad ní deska s broušenou hranou a odlesky. Na neonovém stole okraj svítí s hudbou.
         val corner = 26 * dp
         if (look.glow > 0) {
             paint.color = 0x7A080A18
@@ -221,20 +274,19 @@ class Glow(ctx: Context) {
         paint.color = Color.BLACK
         if (scenes) scene.draw(canvas, motif, fade)
         if (look.glow == 0f) canvas.drawRect(area, grain) // zrno papíru místo záře
-        paint.color = 0x12FFFFFF
-        canvas.drawRoundRect(pane, corner, corner, paint)
-        paint.color = Color.BLACK
-        paint.shader = sheenFill
-        canvas.drawPath(sheen, paint)
-        paint.shader = null
         // Bez neonu je okraj jen jemně zatmavený.
         paint.color = halo
         paint.alpha = if (look.glow > 0) (255 * fade * look.glow * (0.3f + 0.7f * level)).toInt() else 70
         canvas.drawBitmap(rim, null, area, paint)
-        line.color = Color.BLACK
-        line.shader = edge
-        line.strokeWidth = 1.5f * dp
-        canvas.drawRoundRect(pane, corner, corner, line)
+        canvas.drawBitmap(slab, 0f, 0f, null)
+        // Odlesk, který se po skle pomalu přesouvá.
+        val x = ((turn * 0.09f) % 1f) * (w + h * 2.4f) - h * 1.4f
+        matrix.setTranslate(x, 0f)
+        glint?.setLocalMatrix(matrix)
+        paint.color = Color.BLACK
+        paint.shader = glint
+        canvas.drawRoundRect(pane, corner, corner, paint)
+        paint.shader = null
         return level
     }
 
@@ -247,7 +299,7 @@ class Glow(ctx: Context) {
         const val SCENES = "vizualizace"
         private val grain = Paint().apply {
             val random = kotlin.random.Random(7)
-            val dots = IntArray(128 * 128) { val v = random.nextInt(26); if (random.nextBoolean()) v shl 24 else (v shl 24) or 0xFFFFFF }
+            val dots = IntArray(128 * 128) { val v = random.nextInt(12); if (random.nextBoolean()) v shl 24 else (v shl 24) or 0xFFFFFF }
             shader = BitmapShader(Bitmap.createBitmap(dots, 128, 128, Bitmap.Config.ARGB_8888), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
         }
         private const val SMALL = 10
