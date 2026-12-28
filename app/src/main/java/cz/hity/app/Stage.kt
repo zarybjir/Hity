@@ -15,6 +15,7 @@ import android.view.TextureView
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -109,6 +110,7 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
         private val hits = FloatArray(4 * 8) { if (it % 4 == 0) 9f else 0f }
         private var next = 0
         private var count = 0
+        private var turns = 0f // kolik úderů obraz pootočilo, slabé se počítají jen zčásti
         private var seen = 0
         private var line = 0
         private var part = 0f
@@ -297,13 +299,14 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
             if (sound.hits != seen) {
                 seen = sound.hits
                 count++
+                turns += sound.power[0]
                 hits[4 * next] = 0f
-                hits[4 * next + 1] = max(0.55f, min(1f, 0.35f + 0.5f * sound.parts[0]))
+                hits[4 * next + 1] = max(0.55f, min(1f, 0.35f + 0.5f * sound.parts[0])) * sound.power[0]
                 hits[4 * next + 2] = 1 + Random.nextFloat() * 50
                 hits[4 * next + 3] = (count % 4).toFloat()
                 next = (next + 1) % 8
             }
-            spin += (count - spin) * (1 - exp(-dt / 0.12f))
+            spin += (floor(turns) - spin) * (1 - exp(-dt / 0.12f))
             move += dt * (0.25f + 1.5f * sound.parts[0] * (0.4f + 0.6f * sound.energy) + 0.5f * sound.parts[1])
             part += dt * 45
             while (part >= 1) { part -= 1; line = (line + 1) % ROWS; store(sound) }
@@ -337,7 +340,7 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
             set("uNow", (line + 0.5f) / ROWS); set("uRow", (line - 0.5f + part) / ROWS)
             set("uDark", if (play.look.bright) 0f else 1f)
             glUniform3f(place(scene, "uPart"), sound.parts[0], sound.parts[1], sound.parts[2])
-            glUniform3f(place(scene, "uBlow"), sound.blows[0], sound.blows[1], sound.blows[2])
+            glUniform3f(place(scene, "uBlow"), sound.blows[0] * sound.power[0], sound.blows[1] * sound.power[1], sound.blows[2] * sound.power[2])
             glUniform4fv(place(scene, "uHits"), 8, hits, 0)
             color(scene, "uBase", play.look.base)
             play.look.colors.forEachIndexed { i, c -> color(scene, COLORS[i], c) }

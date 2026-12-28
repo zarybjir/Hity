@@ -8,6 +8,6 @@ vec3 scene(vec2 p, vec2 uv) {
     float on = step(0., t) * step(t, 1.) * smoothstep(.0016 + .011 * head * (.4 + v), .0, w);
     c = mix(c, mix(pick(h * 17.), uD, t * t * .7), on * smoothstep(0., .1, z) * (.35 + .65 * t));
   }
-  for (int i = 0; i < 8; i++) { vec4 h = uHits[i]; c = mix(c, uA, .5 * edge(abs(r - uCard - h.x * h.x * 2.6) - .004 - .02 * h.x) * smoothstep(1., .1, h.x)); }
+  for (int i = 0; i < 8; i++) { vec4 h = uHits[i]; c = mix(c, uA, .5 * edge(abs(r - uCard - h.x * h.x * 2.6) - .004 - .02 * h.x) * smoothstep(1., .1, h.x) * min(1., h.y * 1.6)); }
   return c;
 }

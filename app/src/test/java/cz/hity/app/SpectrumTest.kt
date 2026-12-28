@@ -7,6 +7,8 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.log10
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -83,5 +85,37 @@ class SpectrumTest {
         val still = room(5) { 0f }
         assertTrue(!still.heard && still.hits == 0)
         assertTrue(!room(5) { 30 * (noise.nextFloat() - 0.5f) }.heard)
+    }
+
+    /** Hlas: tón s vyššími harmonickými, který se zvolna nadechne a lehce se chvěje. Slabika trvá 0,7 s. */
+    private fun voice(t: Float): Float {
+        val k = (t / 0.7f).toInt(); val at = t - k * 0.7f
+        val pitch = floatArrayOf(147f, 165f, 131f, 175f, 147f)[k % 5]
+        val breath = min(1f, at / 0.07f) * min(1f, (0.7f - at) / 0.12f)
+        val phase = 2 * PI.toFloat() * pitch * at + 0.25f * sin(2 * PI.toFloat() * 5.5f * at)
+        var v = 0f; for (h in 1..12) v += sin(phase * h) / (h * h * 0.4f + 1)
+        return 0.3f * breath * v
+    }
+
+    @Test fun `zpev je jemny a bici razne`() {
+        fun run(plain: Boolean, sound: (Float) -> Float): Pair<Spectrum, Float> {
+            val s = Spectrum(); val pcm = ByteArray(1024); var most = 0f; var seen = 0
+            for (i in 0 until 60 * 20) {
+                val v = FloatArray(1024) { sound(i / 60f + it / 44100f) }
+                val scale = if (plain) 1f else 0.99f / max(1e-4f, v.maxOf { abs(it) })
+                for (k in pcm.indices) pcm[k] = (128 + v[k] * scale * 127).toInt().coerceIn(0, 255).toByte()
+                s.hear(pcm, 44100, 1 / 60f, if (plain) 0f else 0.05f); s.step(1 / 60f, true)
+                if (s.hits > seen) { seen = s.hits; if (i > 180) most = max(most, s.power[0]) }
+            }
+            return s to most
+        }
+        val noise = Random(4)
+        val drums = { t: Float -> val a = t % 0.5f; val b = (t + 0.5f) % 1f
+            0.6f * exp(-12 * a) * sin(2 * PI.toFloat() * (55 * a + 1.2f * (1 - exp(-40 * a)))) + 0.25f * exp(-300 * a) * (noise.nextFloat() * 2 - 1) + 0.3f * exp(-18 * b) * (noise.nextFloat() * 2 - 1) }
+        val (calm, soft) = run(true, ::voice)
+        assertTrue("zpěv: bicí ${calm.drive}, úder $soft", calm.drive < 0.2f && soft < 0.4f)
+        val (dance, hard) = run(true, drums)
+        assertTrue("bicí: ${dance.drive}, úder $hard", dance.drive > 0.7f && hard > 0.8f)
+        assertTrue(run(false, drums).first.drive > 0.7f)
     }
 }

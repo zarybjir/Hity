@@ -7,6 +7,6 @@ vec3 scene(vec2 p, vec2 uv) {
   float w = .47 * smoothstep(len, len * .55, r);
   c = mix(c, mix(uA, uB, clamp((r - r0) / max(len, .1), 0., 1.)), smoothstep(.02, -.02, f - w));
   c = mix(c, uC, smoothstep(.02, -.02, f - .22 * smoothstep(len * .8, len * .3, r)) * step(.4, v));
-  for (int i = 0; i < 8; i++) { vec4 h = uHits[i]; c = mix(c, uD, edge(abs(r - r0 - h.x * 1.2) - .008) * smoothstep(1., 0., h.x)); }
+  for (int i = 0; i < 8; i++) { vec4 h = uHits[i]; c = mix(c, uD, edge(abs(r - r0 - h.x * 1.2) - .008) * smoothstep(1., 0., h.x) * min(1., h.y * 1.6)); }
   c = mix(c, uD, edge(r - r0 - .025)); c = mix(c, uA, edge(r - r0)); return mix(c, uC, edge(r - r0 * .93));
 }

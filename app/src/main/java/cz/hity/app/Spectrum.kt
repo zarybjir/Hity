@@ -40,6 +40,13 @@ class Spectrum {
     /** Počet úderů kopáku, virblu a činelu od začátku. */
     val counts = IntArray(3)
     val hits get() = counts[0]
+    /** Jak silně má na poslední úder kopáku, virblu a činelu reagovat obraz, 0 až 1. Kytara a zpěv s ním hnou jen jemně. */
+    val power = FloatArray(3) { SOFT }
+    /** Jestli skladba stojí na bicích: 0 klidný zpěv, 1 taneční hudba. */
+    var drive = 0f
+        private set
+    private var clicks = 0f // virblů a činelů za sekundu
+    private var punch = 0f // průměrná ráznost úderů basů
     private val drums = Drums()
 
     private val target = FloatArray(BANDS)
@@ -78,6 +85,7 @@ class Spectrum {
         span = LOW * SPAN / low
         usual.fill(QUIET); mean.fill(1e-4f); drums.reset()
         top = QUIET; short = QUIET; most = 0f; age = 0f
+        drums.shallow = room
     }
 
     /** Totéž co [hear] pro 16bitový zvuk z mikrofonu. Šum tiché místnosti se nepočítá. */
@@ -100,7 +108,7 @@ class Spectrum {
     fun tone(low: Boolean): Float { val r = if (low) 2..12 else 27..46; var s = 0f; for (b in r) s += bands[b]; return (s / (r.last - r.first + 1)).coerceIn(0f, 1f) }
 
     /** Nová skladba: měřítko se naučí znovu. */
-    @Synchronized fun reset() { age = 0f; top = QUIET; most = 0f; drums.reset() }
+    @Synchronized fun reset() { drive = 0f; clicks = 0f; punch = 0f; age = 0f; top = QUIET; most = 0f; drums.reset() }
 
     /**
      * [pcm] je posledních pár desítek milisekund zvuku, 8 bitů kolem hodnoty 128. [span] je doba od minulého čtení.
@@ -114,7 +122,11 @@ class Spectrum {
 
     private fun strike(v: Float, rate: Int) {
         if (!drums.add(v, rate)) return
-        for (g in 0 until 3) if (drums.fresh[g] > 0) { strike[g] = drums.fresh[g]; drums.fresh[g] = 0f; counts[g]++ }
+        for (g in 0 until 3) if (drums.fresh[g] > 0) {
+            strike[g] = drums.fresh[g]; drums.fresh[g] = 0f; counts[g]++
+            if (g == 0) { punch += (drums.punch - punch) * 0.2f; power[0] = SOFT + (1 - SOFT) * max(drums.punch, drive) }
+            else { clicks += 1 / MEMORY; power[g] = SOFT + (1 - SOFT) * drive }
+        }
     }
 
     /** Výřezy se překrývají a čtou se nepravidelně. Údery se hledají v souvislém zvuku, nový díl se pozná podle shody se starým. */
@@ -215,6 +227,10 @@ class Spectrum {
         time += dt
         sinceHeard += dt
         if (sinceHeard > 1.2f) heard = false
+        clicks *= exp(-dt / MEMORY)
+        val drums = max(punch, ((clicks - 0.3f) / 0.6f).coerceIn(0f, 1f))
+        drive += (drums - drive) * (1 - exp(-dt / 1.2f))
+        val calm = 1 - drive
         for (g in 0 until 3) {
             strike[g] *= exp(-dt / FADE[g])
             blows[g] = if (strike[g] > blows[g]) blows[g] + (strike[g] - blows[g]) * (1 - exp(-dt / 0.025f)) else strike[g] // náběh přes pár snímků, aby obraz neproblikl
@@ -235,18 +251,24 @@ class Spectrum {
             if (bands[b] >= caps[b]) { caps[b] = bands[b]; hold[b] = 0f }
             else { hold[b] += dt; if (hold[b] > 0.3f) caps[b] = max(bands[b], caps[b] - (hold[b] - 0.3f) * 1.4f * dt) }
         }
-        for (g in 0 until 3) parts[g] += (force[g] - parts[g]) * (1 - exp(-dt / (if (force[g] > parts[g]) 0.02f else 0.16f)))
+        // V klidné skladbě se obraz se zpěvem zvolna vzdouvá, v rázné skáče.
+        for (g in 0 until 3) {
+            val v = 0.5f + (force[g] - 0.5f) * (1 - 0.2f * calm)
+            parts[g] += ((if (playing) v else force[g]) - parts[g]) * (1 - exp(-dt / (if (v > parts[g]) 0.02f + 0.08f * calm else 0.16f + 0.2f * calm)))
+        }
         val loud = if (!playing) 0f else if (!heard) 0.35f else ((short - top + 20) / 18).coerceIn(0f, 1f)
         energy += (loud - energy) * (1 - exp(-dt / 0.6f))
-        val now = min(1f, 0.55f * parts[0] + 0.2f * parts[1] + 0.35f * blows[0]) * (0.45f + 0.55f * energy)
-        level += (now - level) * (1 - exp(-dt / (if (now > level) 0.03f else 0.22f)))
-        val near = 1 - exp(-dt / 0.02f)
+        val now = min(1f, 0.55f * parts[0] + 0.2f * parts[1] + 0.35f * blows[0] * power[0]) * (0.45f + 0.55f * energy)
+        level += (now - level) * (1 - exp(-dt / (if (now > level) 0.03f + 0.07f * calm else 0.22f)))
+        val near = 1 - exp(-dt / (0.02f + 0.02f * calm))
         for (i in 0 until WAVE) wave[i] += (shape[i] - wave[i]) * near
     }
 
     companion object {
         const val BANDS = 64
         const val WAVE = 128
+        private const val SOFT = 0.12f
+        private const val MEMORY = 6f // za kolik sekund se pozná změna povahy skladby
         private const val QUIET = -90f
         private const val LOW = 45f
         private const val SPAN = 250f // nejvyšší kmitočet je LOW * SPAN

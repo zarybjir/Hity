@@ -9,6 +9,7 @@ import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Hledá v hudbě údery kopáku, virblu a činelu. Každý kmitočet se poměřuje se svou obvyklou silou, takže na hlasitosti
@@ -17,6 +18,12 @@ import kotlin.math.sin
 class Drums {
     /** Síla úderu, který právě začal, jinak 0. Platí po [add], než se přečte. */
     val fresh = FloatArray(3)
+
+    /** Jak moc je poslední úder basů opravdu úder, 0 až 1. Zpěv a kytara začínají ve stejném pásmu, ale bez hloubky a nárazu. */
+    var punch = 0f
+        private set
+    /** Reproduktor telefonu nehraje hluboké tóny, na hloubku se pak nedá spolehnout. */
+    var shallow = false
 
     private var rate = 0
     private var hop = 0
@@ -32,6 +39,8 @@ class Drums {
     private var count = 0
     private val rise = Array(3) { FloatArray(LONG) } // vzestup v pásmu kopáku, virblu a činelu po [hop]
     private val middle = FloatArray(LONG) // vzestup ve středech, činel tam nezní
+    private val deep = FloatArray(6) // podíl nejhlubších tónů v posledních setinách
+    private val sharp = FloatArray(6) // kolik vyšších kmitočtů naráz zesílilo
     private val mean = FloatArray(3)
     private val top = FloatArray(3)
     private val since = IntArray(3) { 100 }
@@ -42,7 +51,7 @@ class Drums {
     private var period = 0 // délka doby v setinách sekundy, 0 bez zřetelného rytmu
 
     fun reset() {
-        (listOf(usual, mean, top, pulse, sum, fresh, middle) + past + rise).forEach { it.fill(0f) }
+        (listOf(usual, mean, top, pulse, sum, fresh, middle, deep, sharp) + past + rise).forEach { it.fill(0f) }
         loud = 0f; count = 0; period = 0; late = 0
     }
 
@@ -68,11 +77,14 @@ class Drums {
         loud = max(most, loud * forget)
         val now = past[count % 3]; val old = past[(count + 1) % 3] // před 20 ms
         var body = 0f; var wide = 0
+        var bottom = 0f; var whole = 1e-9f; var struck = 0; var high = 0
         val up = FloatArray(3); val size = FloatArray(3)
         for (i in 1 until N / 2) {
             usual[i] = max(max(re[i], loud * FLOOR), usual[i] * forget)
             now[i] = if (usual[i] > 0) re[i] / usual[i] else 0f
             val f = i * width
+            if (f < 2500) { whole += re[i] * re[i]; if (f < 100) bottom += re[i] * re[i] }
+            if (f > 1000 && f < 6000) { high++; if (now[i] - old[i] > 0.15f) struck++ }
             if (f > 300 && f < 3000) { body += min(max(0f, now[i] - old[i]), ENOUGH) / ENOUGH; wide++ }
             for (g in 0 until 3) if (f > FROM[g] && f < TO[g]) {
                 // U kopáku rozhoduje energie, u virblu a činelu to, že zazní skoro všechny kmitočty najednou. Zpěv rozezní jen některé.
@@ -81,6 +93,7 @@ class Drums {
             }
         }
         count++
+        deep[count % 6] = bottom / whole; sharp[count % 6] = struck / max(1, high).toFloat()
         val t = count % LONG
         middle[t] = body / max(1, wide)
         for (g in 0 until 3) rise[g][t] = if (size[g] > 0) up[g] / size[g] else 0f
@@ -97,9 +110,11 @@ class Drums {
             if (g == 2 && since[1] < 15) { late = 0; continue } // vysoké tóny patří k virblu
             if (g == 2 && late > 0 && --late == 0) fresh[2] = held
             if (g == 1 && (0..3).maxOf { middle[(t + LONG - it) % LONG] } < BODY) continue // jen vysoké tóny, to je činel
-            if (peak && v > need && since[g] > REST[g] && count > 12) { val f = min(1f, 0.5f + 0.5f * v / max(top[g], 0.01f)); since[g] = 0; if (g == 2) { held = f; late = 3 } else fresh[g] = f }
+            if (peak && v > need && since[g] > REST[g] && count > 12) { val f = min(1f, 0.5f + 0.5f * v / max(top[g], 0.01f)); since[g] = 0; if (g == 2) { held = f; late = 3 } else fresh[g] = f; if (g == 0) punch = if (shallow) smooth(0.25f, 0.6f, sharp.max()) else smooth(0.15f, 0.45f, sqrt(sharp.max() * deep.max())) }
         }
     }
+
+    private fun smooth(from: Float, to: Float, v: Float) = ((v - from) / (to - from)).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
 
     /** Odhad tempa a nejlepší řada dob. */
     private fun rhythm(t: Int) {
