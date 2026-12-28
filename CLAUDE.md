@@ -13,16 +13,24 @@
 - Spotify u starších skladeb uvádí rok reedice. Rok ověřovat jinde.
 - U hledání odkazu pozor na živé a znovu nahrané verze.
 - Zakrytí se skrývá až v `MainActivity.handle`, dřív by problikl název.
-- Odkaz `spotify:track` nemusí skladbu spustit. Po 4 s ticha se zkusí vyhledání. Na telefonu zatím neověřeno.
+- Odkaz nemusí skladbu spustit. Po 6 s ticha se zkusí vyhledání (YouTube Music, Spotify). Na telefonu zatím neověřeno.
+- Po konci skladby může přehrávač sám pokračovat jinou. Aplikace to nepozná.
+- ID videí: název a kanál ověřuje `https://www.youtube.com/oembed?format=json&url=…`. Přednost mají kanály „- Topic“ (studiové nahrávky od vydavatele). Stránky videí YouTube po pár dotazech blokuje.
+- Barvy a oblouky kartiček jsou v `vytvor.py` i `BoardView.kt`, měnit obojí.
 
 # Nejisté roky
-- Holubí dům: 1972 podle Novinek a Wikipedie, 1974 podle Radia Praha.
-- Bez dohledaného zdroje: Bratříčku, zavírej vrátka; Stříhali dohola malého chlapečka; Pohoda; Proměny; Voda živá; Cesta; Magdaléna; My Sister's Crown.
+Roky byly 2026-12-28 ověřené vyhledáváním (Discogs, Supraphonline, Wikipedie), ne přímo na stránkách. Sporné:
+- Bratříčku, zavírej vrátka: deska 1969, v rádiu už 12/1968.
+- Holubí dům: singl 1973, jinde 1972 i 1974.
+- Hodinový hotel a Proměny: starší nahrávky o rok dřív, rok odpovídá verzi ve videu.
+- Škoda lásky: 1934 je text a název, melodie 1927–29, video je pozdější nahrávka. Po starých zámeckých schodech: 1910, video z filmu 1941. Nebe na zemi: 1936, nahrávka 1952.
+- Není nutno: premiéra v kinech 1984, film bývá datovaný 1983. Levandulová: singl 1986, LP 1987. Je po dešti: 1961, jinde 1962.
+- Světové: u Billie Jean, Hotel California, Sweet Child o' Mine, La Isla Bonita, Wind of Change, Nothing Else Matters, In the End a Back to Black platí rok alba, singl vyšel o rok později.
+- Pramínek vlasů, Hej, páni konšelé, Discopříběh, Za všechno může čas, Traktor, Má jí motorovou, Báječná ženská, Lásko, voníš deštěm, Proklínám, Ještě že tě, lásko, mám, Dvě malá křídla tu nejsou, Andělé (ATMO Music): jediný zdroj nebo rozdíl o rok.
+- Filmové a seriálové písně mají rok premiéry (Lásko má, já stůňu; Když máš v chalupě orchestrion; Severní vítr).
 
-# Stav a další krok (2026-12-27)
-- Kartičky jsou hotové a zkontrolované, zatím nevytištěné.
-- Kód aplikace nebyl nikdy sestavený. První commit má `[skip ci]`, žádné APK tedy nevzniklo.
-1. Se souhlasem spustit workflow Build APK (vydá i první verzi) a opravit případné chyby sestavení.
-2. Na telefonu ověřit: čtečku kódů, zakrytí, zda se skladba spustí sama, návrat tlačítkem Další kartička.
-3. Trvalý podpis APK (README.md, Podpis), jinak každá aktualizace vyžaduje odinstalování.
-4. Před tiskem ověřit nejisté roky.
+# Stav a další krok (2026-12-28)
+- Vydaná je v2, první s trvalým podpisem. Před její instalací je nutné odinstalovat v1.
+- Hotové: 300 českých a 210 světových skladeb, dvě sady černých kartiček s odkazem na YouTube, hra bez kartiček (odhalení otočením nebo po 3 s), výběr podle původu, dekád a žánru, hra na obrazovce pro 1 až 8 hráčů (`Table.kt` pravidla, `BoardView.kt` stůl a přetahování, `Glow.kt` světla a sklo, `Mood.kt` vzhledy stolu a motivy podle žánru, `Scene.kt` kreslení motivů). Nic se zatím netisklo.
+1. Na telefonu ověřit: zda se skladba v YouTube Music spustí sama, zakrytí, odhalení otočením a po 3 s, další skladbu, výběr v nastavení, přetahování kartiček, zda světla reagují na skutečnou hudbu, plynulost na tabletu, vyrovnání hlasitosti, čtečku na vytištěném archu.
+2. Vytisknout všechny archy.

@@ -1,0 +1,430 @@
+package cz.hity.app
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.os.SystemClock
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.min
+import kotlin.random.Random
+
+/**
+ * Herní stůl. Uprostřed leží skrytá kartička, u hráče jeho časová osa. Proti sobě ([facing]) mají hráči osy na protějších stranách.
+ * Vše se počítá z pohledu hráče dole, druhé místo je jen otočené o 180 stupňů kolem středu.
+ */
+@SuppressLint("ViewConstructor")
+class BoardView(context: Context, private val table: Table, private val facing: Boolean, private val onPlaced: () -> Unit) : View(context) {
+    /** Kartička na pružině: tlačí ji k cíli a při pohybu se mírně naklání. */
+    private class Tile(val song: Song, var x: Float, var y: Float) {
+        var toX = x; var toY = y; var vx = 0f; var vy = 0f
+        var scale = 1f; var toScale = 1f; var tilt = 0f
+        var artist: StaticLayout? = null; var title: StaticLayout? = null; var textFor = 0f
+
+        fun step(dt: Float, stiff: Float) {
+            vx += ((toX - x) * stiff - vx * 1.35f * kotlin.math.sqrt(stiff)) * dt
+            vy += ((toY - y) * stiff - vy * 1.35f * kotlin.math.sqrt(stiff)) * dt
+            x += vx * dt; y += vy * dt
+            scale += (toScale - scale) * min(1f, dt * 12)
+            tilt += ((vx * 0.012f).coerceIn(-9f, 9f) - tilt) * min(1f, dt * 14)
+        }
+    }
+
+    /** Místo u stolu. Řady se během tahu nepřeskládají, kartičky jen uhýbají do stran. */
+    private class Seat(val index: Int) {
+        var owner = -1
+        var rows = listOf<MutableList<Tile>>()
+        var size = 0f
+        var tall = 0f // polovina výšky palety, mění se plynule
+    }
+
+    private class Spark(var x: Float, var y: Float, var vx: Float, var vy: Float, val color: Int)
+
+    private val seats = List(if (facing) 2 else 1) { Seat(it) }
+    private val seat get() = seats[if (facing) table.turn else 0]
+    private var blind: Tile? = null
+    private var leaving: Pair<Seat, Tile>? = null
+    private var leftAt = 0L
+    private var dragging = false
+    private var gapRow = -1
+    private var gapAt = 0
+    private var open = 0f // rozevření mezery 0 až 1 podle vzdálenosti
+    private var flipAt = 0L
+    private var frame = 0L
+    private var rings = 0f
+    private val sparks = mutableListOf<Spark>()
+
+    private val beat = Beat(context.applicationContext)
+    private val glow = Glow(context)
+
+    /** Střed stolu a velikost skryté kartičky, podle nich se rozmístí ovládání. */
+    var middle = 0f
+        private set
+    var card = 0f
+        private set
+    private var zoneTop = 0f
+    private var zoneBottom = 0f
+    private var side = 0f
+    private var reach = 0f
+    private val space = RectF()
+
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val text = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private val box = RectF()
+    private val gloss = LinearGradient(0f, -0.5f, 0f, 0.5f, 0x40FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); beat.start() }
+    override fun onDetachedFromWindow() { beat.stop(); super.onDetachedFromWindow() }
+
+    /** Po změně volby světel v nabídce. */
+    fun relight() { beat.stop(); beat.start() }
+
+    override fun onSizeChanged(w: Int, h: Int, oldW: Int, oldH: Int) {
+        val dp = resources.displayMetrics.density
+        val wide = w > h && !facing
+        card = min(170 * dp, if (facing) min(h * 0.2f, w * 0.34f) else if (wide) h * 0.3f else min(w * 0.36f, h * 0.2f))
+        middle = if (facing) h / 2f else if (wide) 24 * dp + card / 2 else h * 0.4f
+        zoneTop = middle + card / 2 + 18 * dp
+        zoneBottom = h - (if (facing) 92 else if (wide) 22 else 40) * dp
+        side = (if (wide) 40 else 18) * dp
+        glow.size(w.toFloat(), h.toFloat())
+        seats.forEach { it.tall = 0f }
+        reach = if (wide || facing) card * 1.15f else w * 0.5f
+        dragging = false
+        blind = null
+        refresh(true)
+    }
+
+    /** Začátek tahu. */
+    fun refresh(jump: Boolean = false) {
+        if (width == 0) return
+        gapRow = -1
+        open = 0f
+        seats.forEach { deal(it, jump) }
+        if (table.phase == Table.Phase.PLACING) {
+            blind = Tile(table.song, width / 2f, middle).apply { scale = 0f }
+            glow.song(table.song)
+        } else if (jump) glow.song(table.song)
+        flipAt = 0
+        if (jump) seats.forEach { s -> s.rows.flatten().forEach { it.x = it.toX; it.y = it.toY; it.vx = 0f; it.vy = 0f } }
+        invalidate()
+    }
+
+    /** Rozloží osu do řad. V každé řadě zbývá místo na rozevření jedné mezery. */
+    private fun deal(s: Seat, jump: Boolean) {
+        val owner = if (facing) s.index else table.turn
+        val old = s.rows.flatten()
+        val hand = table.hand(owner)
+        if (s.owner == owner && !jump) old.firstOrNull { t -> hand.none { it === t.song } }?.let { leaving = s to it; leftAt = SystemClock.uptimeMillis() }
+        val tiles = hand.mapIndexed { i, song ->
+            old.firstOrNull { s.owner == owner && it.song === song } ?: Tile(song, width / 2f, height + card * (1 + i * 0.6f))
+        }
+        s.owner = owner
+        val w = width - 2 * side
+        var best = 1
+        s.size = 0f
+        for (r in 1..tiles.size) {
+            val cols = (tiles.size + r - 1) / r
+            val z = min(w / (cols + 1), (zoneBottom - zoneTop) / r)
+            if (min(z, card) > s.size * 1.25f) { s.size = min(z, card); best = r } // další řada jen kvůli výrazně větším kartičkám
+        }
+        s.rows = tiles.chunked((tiles.size + best - 1) / best).map { it.toMutableList() }
+        aim(s)
+    }
+
+    private fun rowY(s: Seat, r: Int) = (zoneTop + zoneBottom - s.rows.size * s.size) / 2 + (r + 0.5f) * s.size
+
+    /** Cíle kartiček. Kolem otevřené mezery se rozestoupí, nejbližší nejvíc. */
+    private fun aim(s: Seat) {
+        s.rows.forEachIndexed { r, row ->
+            row.forEachIndexed { i, t ->
+                var x = width / 2f + (i - (row.size - 1) / 2f) * s.size
+                if (s === seat && r == gapRow) x += (if (i < gapAt) -0.5f else 0.5f) * s.size * open
+                t.toX = x
+                t.toY = rowY(s, r)
+            }
+        }
+    }
+
+    /** Najde nejbližší mezeru a podle vzdálenosti ji rozevře. */
+    private fun approach(t: Tile) {
+        val s = seat
+        var best = Float.MAX_VALUE
+        var row = -1
+        var at = 0
+        s.rows.forEachIndexed { r, tiles ->
+            for (j in 0..tiles.size) {
+                val x = width / 2f + (j - tiles.size / 2f) * s.size
+                // Vedle kraje řady se počítá jen svislá vzdálenost.
+                val dx = if ((j == 0 && t.toX < x) || (j == tiles.size && t.toX > x)) 0f else abs(t.toX - x)
+                val d = hypot(dx, t.toY - rowY(s, r)) - if (r == gapRow && j == gapAt) s.size * 0.08f else 0f
+                if (d < best) { best = d; row = r; at = j }
+            }
+        }
+        val next = ((1.35f * s.size - best) / (0.75f * s.size)).coerceIn(0f, 1f)
+        if (next > 0.5f && (open <= 0.5f || row != gapRow || at != gapAt)) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        gapRow = if (next > 0) row else -1
+        gapAt = at
+        open = next
+        t.toScale = 1 + (s.size / card - 1) * next
+        aim(s)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val t = blind ?: return true
+        val turned = seat.index == 1
+        val x = if (turned) width - e.x else e.x
+        val y = if (turned) height - e.y else e.y
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> if (abs(x - t.x) < card * 0.65f && abs(y - t.y) < card * 0.65f) { dragging = true; move(t, x, y) }
+            MotionEvent.ACTION_MOVE -> if (dragging) move(t, x, y)
+            MotionEvent.ACTION_UP -> if (dragging) { move(t, x, y); dragging = false; if (open > 0.5f) drop(t) else home(t) }
+            MotionEvent.ACTION_CANCEL -> if (dragging) { dragging = false; home(t) }
+        }
+        return true
+    }
+
+    /** Kartička je kousek nad prstem, aby na ni bylo vidět. */
+    private fun move(t: Tile, x: Float, y: Float) {
+        t.toX = x
+        t.toY = y - card * 0.25f
+        approach(t)
+    }
+
+    private fun home(t: Tile) {
+        t.toX = width / 2f; t.toY = middle; t.toScale = 1f
+        gapRow = -1
+        open = 0f
+        aim(seat)
+    }
+
+    private fun drop(t: Tile) {
+        val s = seat
+        table.put(s.rows.take(gapRow).sumOf { it.size } + gapAt)
+        s.rows[gapRow].add(gapAt, t)
+        t.scale = t.scale * card / s.size
+        t.toScale = 1f
+        blind = null
+        gapRow = -1
+        open = 0f
+        aim(s)
+        flipAt = SystemClock.uptimeMillis()
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        if (table.correct) burst(t, if (table.phase == Table.Phase.OVER) 160 else 36)
+        onPlaced()
+    }
+
+    private fun burst(t: Tile, count: Int) {
+        val colors = Decade.entries.map { COLORS.getValue(it) }
+        val turned = seat.index == 1
+        repeat(count) {
+            sparks += Spark(if (turned) width - t.toX else t.toX, if (turned) height - t.toY else t.toY,
+                (Random.nextFloat() - 0.5f) * width * 1.4f, (Random.nextFloat() - 0.5f) * height * 0.9f, colors.random())
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val now = SystemClock.uptimeMillis()
+        val dt = ((now - frame) / 1000f).coerceIn(0f, 0.05f)
+        frame = now
+        // Krátké kroky, aby pružina zůstala stabilní i při pomalém vykreslování.
+        repeat(4) { seats.forEach { s -> s.rows.forEach { r -> r.forEach { it.step(dt / 4, 190f) } } }; blind?.step(dt / 4, if (dragging) 900f else 160f) }
+        // Vizualizace končí u hrany palety: ve dvou proti sobě je v pásu mezi paletami, jinak nad paletou.
+        for (s in seats) { val to = s.rows.size * s.size / 2 + card * 0.06f; s.tall = if (s.tall == 0f) to else s.tall + (to - s.tall) * min(1f, dt * 8) }
+        val center = (zoneTop + zoneBottom) / 2
+        space.set(0f, if (facing) height - center + seats[1].tall else 0f, width.toFloat(), center - seats[0].tall)
+        glow.space(space, width / 2f, middle, reach)
+        val level = glow.draw(canvas, dt, beat)
+        rings += dt * (12 + 70 * level)
+
+        for (s in seats) turned(canvas, s) {
+            zone(canvas, s, level)
+            if (s === seat && gapRow >= 0) gap(canvas, s)
+            leaving?.takeIf { it.first === s }?.let { (_, t) ->
+                val k = 1 - (now - leftAt) / 450f
+                if (k <= 0) leaving = null else {
+                    canvas.save()
+                    canvas.translate(t.x, t.y + (1 - k) * s.size); canvas.rotate((1 - k) * 25); canvas.scale(k, k)
+                    face(canvas, t, s.size)
+                    canvas.restore()
+                }
+            }
+            val placed = if (s === seat && table.phase != Table.Phase.PLACING) s.rows.flatten().getOrNull(table.place) else null
+            for (t in s.rows.flatten()) if (t !== placed) at(canvas, t) { face(canvas, t, s.size) }
+            placed?.let { t ->
+                // Otočení: zúží se rubem, rozšíří se s rokem.
+                val flip = ((now - flipAt) / 480f).coerceIn(0f, 1f)
+                at(canvas, t) {
+                    canvas.scale(abs(1 - 2 * flip).coerceAtLeast(0.02f), 1f)
+                    if (flip < 0.5f) back(canvas, s.size) else {
+                        val c = if (table.correct) GOOD else BAD
+                        halo(canvas, s.size, c, 0.6f + 0.4f * level)
+                        face(canvas, t, s.size)
+                        square(s.size * 0.46f)
+                        stroke.color = c; stroke.strokeWidth = s.size * 0.05f
+                        canvas.drawRect(box, stroke)
+                    }
+                }
+            }
+        }
+        blind?.let { t -> turned(canvas, seat) { at(canvas, t) { halo(canvas, card, glow.halo, 0.45f + 0.55f * level); back(canvas, card) } } }
+
+        val it = sparks.iterator()
+        while (it.hasNext()) {
+            val p = it.next()
+            p.vy += height * 0.7f * dt
+            p.x += p.vx * dt; p.y += p.vy * dt
+            if (p.y > height + 40) { it.remove(); continue }
+            fill.color = p.color
+            val r = card * 0.035f
+            canvas.save(); canvas.rotate(p.x * 2, p.x, p.y); canvas.drawRect(p.x - r, p.y - r * 0.6f, p.x + r, p.y + r * 0.6f, fill); canvas.restore()
+        }
+        postInvalidateOnAnimation()
+    }
+
+    private inline fun turned(canvas: Canvas, s: Seat, draw: () -> Unit) {
+        canvas.save()
+        if (s.index == 1) canvas.rotate(180f, width / 2f, height / 2f)
+        draw()
+        canvas.restore()
+    }
+
+    private inline fun at(canvas: Canvas, t: Tile, draw: () -> Unit) {
+        canvas.save()
+        canvas.translate(t.x, t.y)
+        canvas.rotate(t.tilt)
+        canvas.scale(t.scale, t.scale)
+        draw()
+        canvas.restore()
+    }
+
+    private fun square(r: Float) = box.set(-r, -r, r, r)
+
+    /** Skleněná plocha pod osou hráče. */
+    private fun zone(canvas: Canvas, s: Seat, level: Float) {
+        val active = s === seat
+        val p = card * 0.06f
+        val h = s.tall
+        val y = (zoneTop + zoneBottom) / 2
+        box.set(side * 0.7f, y - h, width - side * 0.7f, y + h)
+        fill.color = if (glow.bright) 0xDC14162A.toInt() else 0xB4070812.toInt()
+        canvas.drawRoundRect(box, p * 2, p * 2, fill)
+        fill.color = if (active) 0x1EFFFFFF else 0x0EFFFFFF
+        canvas.drawRoundRect(box, p * 2, p * 2, fill)
+        stroke.color = if (active) glow.color else Color.WHITE
+        stroke.alpha = if (active) (110 + 120 * level).toInt() else 40
+        stroke.strokeWidth = card * 0.012f
+        canvas.drawRoundRect(box, p * 2, p * 2, stroke)
+    }
+
+    private fun gap(canvas: Canvas, s: Seat) {
+        val x = width / 2f + (gapAt - s.rows[gapRow].size / 2f) * s.size
+        val y = rowY(s, gapRow)
+        val r = s.size * 0.46f
+        box.set(x - r * open, y - r, x + r * open, y + r)
+        fill.color = glow.color; fill.alpha = (70 * open).toInt()
+        canvas.drawRect(box, fill)
+        stroke.color = Color.WHITE; stroke.alpha = (200 * open).toInt(); stroke.strokeWidth = s.size * 0.02f
+        canvas.drawRect(box, stroke)
+    }
+
+    /** Záře kolem kartičky. */
+    private fun halo(canvas: Canvas, size: Float, color: Int, power: Float) {
+        fill.color = color; fill.alpha = (255 * power).toInt()
+        val r = size * 0.63f
+        box.set(-r, -r, r, r)
+        canvas.drawBitmap(HALO, null, box, fill)
+    }
+
+    /** Rub jako na tištěné kartičce, místo kódu otazník. Oblouky se otáčejí s hudbou. */
+    private fun back(canvas: Canvas, size: Float) {
+        square(size * 0.46f)
+        fill.color = Color.BLACK
+        canvas.drawRect(box, fill)
+        val unit = size * 0.92f / 65 // milimetry tištěné kartičky
+        stroke.strokeWidth = 0.75f * unit
+        ARCS.forEachIndexed { i, (color, parts) ->
+            val r = (30.6f - i * 1.95f) * unit
+            square(r)
+            stroke.color = color
+            val turn = rings * (if (i % 2 == 0) 1f else -0.7f) * (1 + i * 0.12f)
+            for ((begin, extent) in parts) canvas.drawArc(box, -begin - extent + turn, extent, false, stroke)
+        }
+        text.apply { color = Color.WHITE; textSize = size * 0.36f; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
+        canvas.drawText("?", 0f, size * 0.13f, text)
+    }
+
+    private fun face(canvas: Canvas, t: Tile, size: Float) {
+        val r = size * 0.46f
+        fill.color = 0x66000000
+        canvas.drawRect(-r + size * 0.02f, -r + size * 0.03f, r + size * 0.02f, r + size * 0.03f, fill)
+        square(r)
+        fill.color = COLORS.getValue(Decade.of(t.song.year))
+        canvas.drawRect(box, fill)
+        canvas.save()
+        canvas.scale(size, size)
+        fill.color = Color.BLACK
+        fill.shader = gloss
+        canvas.drawRect(-0.46f, -0.46f, 0.46f, 0.46f, fill)
+        fill.shader = null
+        canvas.restore()
+        if (t.textFor != size) {
+            t.artist = lines(t.song.artist, size, Typeface.DEFAULT_BOLD)
+            t.title = lines(t.song.title, size, Typeface.DEFAULT)
+            t.textFor = size
+        }
+        text.apply { color = INK; textSize = size * 0.27f; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
+        canvas.drawText(t.song.year.toString(), 0f, size * 0.095f, text)
+        put(canvas, t.artist!!, -size * 0.28f)
+        put(canvas, t.title!!, size * 0.28f)
+    }
+
+    /** Nejvýš dva řádky, dlouhý text se zkrátí. */
+    private fun lines(value: String, size: Float, face: Typeface): StaticLayout {
+        val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; textSize = size * 0.11f; typeface = face }
+        return StaticLayout.Builder.obtain(value, 0, value.length, p, (size * 0.84f).toInt()).setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false).build()
+    }
+
+    private fun put(canvas: Canvas, l: StaticLayout, y: Float) {
+        canvas.save()
+        canvas.translate(-l.width / 2f, y - l.height / 2f)
+        l.draw(canvas)
+        canvas.restore()
+    }
+
+    private companion object {
+        // Připravená záře, při kreslení se jen obarví a roztáhne. Kartička zabírá prostředních 0,92 / 1,26 šířky.
+        val HALO: Bitmap = Bitmap.createBitmap(160, 160, Bitmap.Config.ALPHA_8).also { b ->
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { alpha = 16 }
+            for (k in 1..12) (58.4f + 1.65f * k).let { r -> Canvas(b).drawRoundRect(80 - r, 80 - r, 80 + r, 80 + r, 1.65f * k, 1.65f * k, p) }
+        }
+
+        // Stejné barvy a oblouky jako v karticky/vytvor.py.
+        val COLORS = Decade.entries.zip(listOf(0xFFD9C2A0, 0xFFF6C445, 0xFFF7A072, 0xFFF799A8, 0xFFC3A8EA, 0xFF8CC4EC, 0xFF7FD1B9, 0xFFB5D777).map { it.toInt() }).toMap()
+        const val PINK = 0xFFF0407E.toInt()
+        const val BLUE = 0xFF1E9BE9.toInt()
+        const val GOLD = 0xFFF2D33C.toInt()
+        const val VIOLET = 0xFF8250B4.toInt()
+        const val ORANGE = 0xFFF47145.toInt()
+        val ARCS = listOf(PINK to listOf(100f to 205f, 320f to 125f), BLUE to listOf(20f to 150f, 190f to 160f), GOLD to listOf(-60f to 215f, 175f to 95f),
+            PINK to listOf(40f to 285f), VIOLET to listOf(-95f to 140f, 65f to 175f), ORANGE to listOf(150f to 250f, 60f to 65f),
+            BLUE to listOf(-20f to 200f, 200f to 120f), GOLD to listOf(80f to 170f, 275f to 130f))
+    }
+}

@@ -1,0 +1,93 @@
+package cz.hity.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.random.Random
+
+class TableTest {
+    private fun songs(vararg years: Int) = years.mapIndexed { i, y -> Song(y, "I$i", "S$i", "id$i") }
+
+    @Test fun correctCardStaysAndTurnMoves() {
+        val t = Table(2, songs(1980, 1990, 1970, 2000, 1985))
+        assertEquals(1970, t.song.year)
+        t.put(0)
+        assertTrue(t.correct)
+        assertEquals(listOf(1970, 1980), t.hand.map { it.year })
+        assertEquals(2, t.score(0))
+        t.next()
+        assertEquals(1, t.turn)
+        assertEquals(2000, t.song.year)
+        t.put(1)
+        assertTrue(t.correct)
+        t.next()
+        assertEquals(0, t.turn)
+        assertEquals(listOf(1970, 1980), t.hand.map { it.year })
+    }
+
+    @Test fun wrongCardIsShownThenDiscarded() {
+        val t = Table(1, songs(1980, 1990, 1995, 1999))
+        t.put(0)
+        assertFalse(t.correct)
+        assertEquals(listOf(1990, 1980), t.hand.map { it.year })
+        assertEquals(1, t.score(0))
+        t.next()
+        assertEquals(listOf(1980), t.hand.map { it.year })
+    }
+
+    @Test fun sameYearFitsBothSides() {
+        for (side in 0..1) assertTrue(Table(1, songs(1980, 1980, 1990)).also { it.put(side) }.correct)
+    }
+
+    @Test fun everyPlaceIsJudged() {
+        for (place in 0..3) {
+            val t = Table(1, songs(1970, 1980, 1990, 1985, 2000))
+            t.put(1); t.next(); t.put(2); t.next()
+            t.put(place)
+            assertEquals(place == 2, t.correct)
+        }
+    }
+
+    @Test fun firstToGoalWins() {
+        val t = Table(2, songs(1950, 1950, 1960, 1960, 1970, 1970, 1980), goal = 3)
+        t.put(1); t.next(); t.put(1); t.next(); t.put(2)
+        assertEquals(Table.Phase.OVER, t.phase)
+        assertEquals(listOf(0), t.winners)
+        t.next()
+        assertEquals(0, t.turn)
+    }
+
+    @Test fun emptyDeckEndsGame() {
+        val t = Table(2, songs(1950, 1950, 1960, 1960))
+        t.put(1); t.next(); t.put(0)
+        assertEquals(Table.Phase.OVER, t.phase)
+        assertEquals(listOf(0), t.winners)
+        val tie = Table(2, songs(1950, 1950, 1960, 1960))
+        tie.put(1); tie.next(); tie.put(1)
+        assertEquals(listOf(0, 1), tie.winners)
+    }
+
+    @Test fun secondPlacementIsIgnored() {
+        val t = Table(1, songs(1980, 1990, 1995))
+        t.put(1); t.put(0)
+        assertEquals(2, t.hand.size)
+    }
+
+    @Test fun deckStartsWithUnheardSongs() {
+        val all = songs(*IntArray(20) { 1950 + it })
+        val game = Game(Random(1)).also { it.songs = all }
+        val heard = List(5) { game.next() }.toSet()
+        val deck = game.deck()
+        assertEquals(all.toSet(), deck.toSet())
+        assertEquals(heard, deck.takeLast(5).toSet())
+    }
+
+    @Test fun smallestDeckWorksForEveryCount() {
+        for (n in 1..Table.MAX_PLAYERS) {
+            val t = Table(n, songs(*IntArray(Table.needs(n)) { 1950 + it }))
+            while (t.phase != Table.Phase.OVER) { t.put(t.hand.size); t.next() }
+            repeat(n) { assertEquals(2, t.score(it)) }
+        }
+    }
+}
