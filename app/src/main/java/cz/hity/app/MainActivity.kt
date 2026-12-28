@@ -62,6 +62,9 @@ class MainActivity : Activity() {
         chips(settings, "Žánr a nálada", Style.entries, 2)
         settings.addView(label("Přehrávání skladby", 18f, CREAM, true), wide(dp(20)))
         settings.addView(radio(listOf("Celá od začátku", "Úsek ${Player.SECONDS} s, obvykle s refrénem"), if (Player.part(this)) 1 else 0) { Player.part(this, it == 1) }, wide(0))
+        settings.addView(label("Bonusy ve hře na obrazovce", 18f, CREAM, true), wide(dp(20)))
+        settings.addView(chip("Žetony za interpreta a název", prefs.getBoolean(BONUS, true)) { prefs.edit().putBoolean(BONUS, it).apply() }, wide(dp(8)))
+        settings.addView(label(TOKENS, 16f, CREAM), wide(dp(4)))
         settings.addView(label("Zobrazení odpovědi", 18f, CREAM, true), wide(dp(20)))
         settings.addView(radio(Reveal.entries.map { it.label }, mode.ordinal) { prefs.edit().putString(MODE, Reveal.entries[it].name).apply() }, wide(0))
         settings.addView(label("Vizualizace a světla", 18f, CREAM, true), wide(dp(20)))
@@ -236,7 +239,7 @@ class MainActivity : Activity() {
         if (filter.pick(list).size < Table.needs(players)) { note.text = "Výběr obsahuje pro tento počet hráčů málo skladeb. Změna je možná v nastavení."; return }
         note.text = ""
         game.close()
-        val t = Table(players, game.deck())
+        val t = Table(players, game.deck(), bonus = prefs.getBoolean(BONUS, true))
         table = t
         repeat(players) { game.mark(t.first(it)) }
         game.mark(t.song)
@@ -271,13 +274,16 @@ class MainActivity : Activity() {
         private var table: Table? = null
         private var facing = false
         private var round: Game? = null // přežije zavření aktivity, okno nad přehrávačem ji potřebuje
+        private const val BONUS = "zetony"
+        const val TOKENS = "Hráč řekne interpreta a název nahlas, než kartičku umístí. Po otočení kartičky ostatní klepnutím uznají, co bylo správně. Za každou správnou odpověď je jeden žeton. " +
+            "Za ${Table.PRICE} žetony jde skladbu přeskočit přetažením kartičky na koš. Skladba, která se nespustila, se mění zdarma. Změna platí od další hry."
         const val LIGHTS = "Vypnutá vizualizace nechá jen barvu stolu a světla. Volba Podle hudby: světla a vizualizace mohou reagovat na právě hranou skladbu. Android k tomu vyžaduje oprávnění k mikrofonu. " +
             "Zvuk se neukládá ani neodesílá. Bez oprávnění se jen klidně vlní."
         const val VOLUME = "Hlasitost vyrovnává YouTube Music. Zapnutí: Nastavení, Přehrávání, Stálá hlasitost (Consistent volume). " +
             "Názvy se mohou podle verze lišit."
         const val RULES = "Bez kartiček: aplikace pustí náhodnou skladbu. Každý napíše svůj tip na rok na papírek. " +
             "Odpověď se zobrazí podle zvolené možnosti nebo tlačítkem. Bod získává nejbližší tip.\n\nNa obrazovce: až 8 hráčů se střídá u jednoho telefonu nebo tabletu. Každý má svou časovou osu a skrytou kartičku " +
-            "do ní vkládá přetažením. Po umístění se kartička otočí. Správně zařazená zůstává, špatná se odloží. Vyhrává první osa s deseti kartičkami. Skladbu, která nejde pustit, vymění přetažení kartičky na koš. Na tabletu mohou dva hráči sedět proti sobě, každý má osu na své straně.\n\nS tištěnými kartičkami:\n\n1. Každý hráč nebo tým dostane jednu kartičku a položí ji rokem nahoru. To je začátek jeho časové osy.\n\n" +
+            "do ní vkládá přetažením. Po umístění se kartička otočí. Správně zařazená zůstává, špatná se odloží. Vyhrává první osa s deseti kartičkami. Skladbu přeskočí přetažení kartičky na koš. Se zapnutými bonusy to stojí ${Table.PRICE} žetony, skladba, která se nespustila, se mění zdarma. Na tabletu mohou dva hráči sedět proti sobě, každý má osu na své straně.\n\nS tištěnými kartičkami:\n\n1. Každý hráč nebo tým dostane jednu kartičku a položí ji rokem nahoru. To je začátek jeho časové osy.\n\n" +
             "2. Hráč na tahu načte další kartičku QR kódem, stranu s rokem nikdo nevidí. Pustí se skladba.\n\n" +
             "3. Hráč položí kartičku na místo v časové ose, kam podle něj rokem patří. Potom se otočí.\n\n" +
             "4. Správně zařazená kartička zůstává, špatně zařazená se odloží. Stejný rok může být na kterékoli straně.\n\n" +

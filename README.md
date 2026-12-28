@@ -9,7 +9,8 @@ V telefonu otevřít Releases, stáhnout `hity.apk` a nainstalovat. V aplikaci p
 
 - **Hrát bez kartiček:** aplikace pustí náhodnou skladbu, hráči napíšou tip na papírek. Odpověď se zobrazí po otočení telefonu displejem dolů, nebo po 3 sekundách hraní (volba v aplikaci), případně tlačítkem.
 - **Hrát na obrazovce:** 1 až 8 hráčů se střídá u jednoho telefonu nebo tabletu. Každý má svou časovou osu a skrytou kartičku do ní vkládá přetažením, po umístění se otočí. Vyhrává první osa s deseti kartičkami. Na tabletu mohou dva hráči sedět proti sobě. Hra je na šířku, na výšku ji přepne nabídka pod tlačítkem Pauza. Vizualizace podle žánru může reagovat na hudbu, Android k tomu vyžaduje oprávnění k mikrofonu.
-- **Přeskočit skladbu:** při hře na obrazovce přetáhnout skrytou kartičku na koš na straně.
+- **Bonusy:** za správně řečeného interpreta a název je po žetonu, uznávají je ostatní hráči po otočení kartičky. Vypnout je jde v nastavení.
+- **Přeskočit skladbu:** přetáhnout skrytou kartičku na koš na straně. S bonusy to stojí dva žetony, skladba, která se nespustila, se mění zdarma. Vadnou skladbu vymění i nabídka pod Pauzou.
 - **Nastavení:** celá skladba, nebo úsek 45 s, obvykle s refrénem. Výběr českých a světových skladeb, dekád, žánru a nálady (například Letní party). Bez výběru se hraje všechno.
 - **Načíst kartičku:** pustí skladbu podle QR kódu.
 

@@ -17,14 +17,15 @@ Společenská hra pro partu přátel: podle ukázky zařadit českou nebo světo
 - Hra bez kartiček: náhodná skladba, tipy na papírky, odhalení roku, interpreta a názvu po otočení telefonu displejem dolů, nebo po 3 sekundách hraní, vždy i tlačítkem. Skladby se neopakují, dokud nezazní všechny.
 - Hra na obrazovce pro 1 až 8 hráčů u jednoho telefonu nebo tabletu: střídání tahů, vlastní časová osa, skrytá kartička se vkládá přetažením a ostatní jí dělají místo. Po umístění se otočí, špatná se odloží. Vyhrává první osa s deseti kartičkami, při dobraném balíčku nejdelší.
 - Vzhled hry na obrazovce: stůl jako tlustá skleněná deska s broušenou hranou a odlesky, palety z kouřového skla, menu je tmavé. Pod sklem běží vizualizace podle žánru skladby. Každý z osmi žánrů má osm až deset motivů, které se střídají, víc než třetina je abstraktní. S motivem se mění celý stůl: papír, tisk, tuš, pastel, retro, zlato, zemité tóny, neon jen u některých tanečních. Motiv ani barvy nesmějí prozradit rok. Vypnout ji jde v nastavení i v nabídce pod Pauzou, zůstane jen barva stolu a světla. Vizualizace nezasahuje do palet karet: je nad paletou, ve dvou proti sobě v pásu mezi paletami. Pohybuje se podle skutečného zvuku jako analyzér ve Winampu: sloupce rychle vyskočí a plynule klesají, křivky kreslí průběh zvuku. Bez oprávnění ke zvuku se jen klidně vlní. Změny jsou plynulé, nic nebliká. Skrytá kartička uprostřed má rub jako tištěná. Mezi kartičkami se podle vzdálenosti rozevírá mezera. Ovládání jen Pustit a Pauza (otevře nabídku). Hra je na šířku i se zamčeným otáčením, na výšku ji přepne volba Poloha v nabídce.
-- Přeskočení: přetažením skryté kartičky na koš na straně se skladba vymění za další z balíčku, na tahu zůstává stejný hráč.
+- Bonusy (jdou vypnout v nastavení): hráč řekne interpreta a název před umístěním kartičky, po otočení ostatní klepnutím uznají, co bylo správně. Každá správná odpověď je žeton, na místě kartičky nezáleží.
+- Přeskočení: přetažením skryté kartičky na koš na straně se skladba vymění za další z balíčku, na tahu zůstává stejný hráč. Se zapnutými bonusy stojí dva žetony. Skladba, která se nespustila, se mění zdarma, vadnou hrající skladbu jde zdarma vyměnit v nabídce pod Pauzou. Bez bonusů je koš zdarma.
 - Přehrávání: celá skladba od začátku, nebo úsek 45 s začínající chvíli před refrénem. Kde refrén není známý, začíná úsek kolem dvou pětin skladby.
 - Tablet: dva hráči proti sobě, obě osy jsou vidět současně a hráči se střídají.
 - Načtení kódu, puštění skladby, zakrytí názvu, pauza, další kartička.
 - Aktualizace z GitHub Releases.
 
 ## Mimo rozsah
-Počítání bodů, iPhone, přihlášení ke Spotify a YouTube.
+Automatické rozpoznání řečené odpovědi, iPhone, přihlášení ke Spotify a YouTube.
 
 ## Hotovo znamená
 - [x] Každý QR kód se přečte a na rubu je správná skladba (`karticky/kontrola.py`).

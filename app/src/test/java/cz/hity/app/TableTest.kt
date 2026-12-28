@@ -106,4 +106,35 @@ class TableTest {
         assertFalse(t.skip()) // balíček je prázdný
         assertEquals(1985, t.song.year)
     }
+
+    @Test fun tokensPayForSkip() {
+        val t = Table(2, songs(1980, 1990, 1970, 2000, 1985, 1986, 1987, 1988), bonus = true)
+        t.guess(Table.Guess.ARTIST) // před odkrytím nejde
+        assertEquals(0, t.tokens(0))
+        assertFalse(t.skip(2))
+        t.put(1) // i při špatném místě
+        assertFalse(t.correct)
+        t.guess(Table.Guess.ARTIST); t.guess(Table.Guess.TITLE)
+        assertEquals(2, t.tokens(0))
+        t.guess(Table.Guess.TITLE) // oprava omylu
+        assertEquals(1, t.tokens(0))
+        t.guess(Table.Guess.TITLE)
+        t.next()
+        assertFalse(t.guessed(Table.Guess.ARTIST))
+        assertEquals(0, t.tokens(1))
+        assertFalse(t.skip(2)) // žetony soupeře neplatí
+        assertTrue(t.skip()) // vadná skladba zdarma
+        t.put(0); t.next()
+        assertTrue(t.skip(2))
+        assertEquals(0, t.turn)
+        assertEquals(0, t.tokens(0))
+        assertEquals(1, t.score(0))
+    }
+
+    @Test fun noTokensWithoutBonus() {
+        val t = Table(1, songs(1980, 1990, 1970))
+        t.put(1)
+        t.guess(Table.Guess.ARTIST)
+        assertEquals(0, t.tokens(0))
+    }
 }

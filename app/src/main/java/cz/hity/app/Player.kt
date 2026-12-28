@@ -20,6 +20,10 @@ object Player {
     const val SECONDS = 45
     private val main = Handler(Looper.getMainLooper())
 
+    /** Skladba na tahu už opravdu hrála. */
+    var heard = false
+        private set
+
     /** Nainstalované přehrávače, první má přednost. */
     private fun players(ctx: Context) =
         listOf(MUSIC, YOUTUBE, SPOTIFY).filter { ctx.packageManager.getLaunchIntentForPackage(it) != null }
@@ -65,17 +69,18 @@ object Player {
 
     fun resume(ctx: Context) {
         key(ctx, KeyEvent.KEYCODE_MEDIA_PLAY)
-        limit(ctx)
+        watch(ctx)
     }
 
-    /** Úsek skončí pauzou. Čas se počítá, až když skladba opravdu hraje. */
-    private fun limit(ctx: Context) {
-        if (!part(ctx)) return
+    /** Čeká, až skladba opravdu hraje. Úsek od té chvíle po čase skončí pauzou. */
+    private fun watch(ctx: Context) {
         val check = object : Runnable {
             var tries = 0
             override fun run() {
-                if (audio(ctx).isMusicActive) main.postDelayed({ key(ctx, KeyEvent.KEYCODE_MEDIA_PAUSE) }, SECONDS * 1000L)
-                else if (++tries < 120) main.postDelayed(this, 250)
+                if (audio(ctx).isMusicActive) {
+                    heard = true
+                    if (part(ctx)) main.postDelayed({ key(ctx, KeyEvent.KEYCODE_MEDIA_PAUSE) }, SECONDS * 1000L)
+                } else if (++tries < 120) main.postDelayed(this, 250)
             }
         }
         main.postDelayed(check, 1000)
@@ -83,13 +88,14 @@ object Player {
 
     fun play(ctx: Context, song: Song) {
         stop(ctx) // předchozí skladba musí ztichnout, jinak nejde poznat, zda hraje nová
+        heard = false
         Cover.say("")
         val player = players(ctx).firstOrNull { link(it, song, false) != null || canSearch(it, song) }
             ?: return Cover.say("Tuto skladbu nejde v nainstalovaných přehrávačích pustit.")
         val link = link(player, song, part(ctx))
         if (link == null) search(ctx, player, song) else open(ctx, player, Intent(Intent.ACTION_VIEW, Uri.parse(link))
             .putExtra(Intent.EXTRA_REFERRER, Uri.parse("android-app://${ctx.packageName}")))
-        limit(ctx)
+        watch(ctx)
         main.postDelayed({
             if (audio(ctx).isMusicActive) return@postDelayed
             // Odkaz skladbu jen zobrazil: spustí se vyhledáním podle interpreta a názvu.

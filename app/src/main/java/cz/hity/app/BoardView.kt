@@ -29,7 +29,7 @@ import kotlin.random.Random
  * Vše se počítá z pohledu hráče dole, druhé místo je jen otočené o 180 stupňů kolem středu.
  */
 @SuppressLint("ViewConstructor")
-class BoardView(context: Context, private val table: Table, private val facing: Boolean, private val onSkip: () -> Boolean, private val onPlaced: () -> Unit) : View(context) {
+class BoardView(context: Context, private val table: Table, private val facing: Boolean, /** Cena přeskočení v žetonech. */ private val price: () -> Int, private val onSkip: () -> Boolean, private val onPlaced: () -> Unit) : View(context) {
     /** Kartička na pružině: tlačí ji k cíli a při pohybu se mírně naklání. */
     private class Tile(val song: Song, var x: Float, var y: Float) {
         var toX = x; var toY = y; var vx = 0f; var vy = 0f
@@ -228,7 +228,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         } else approach(t)
     }
 
-    /** Přeskočí skladbu, která nejde pustit. */
+    /** Přeskočí skladbu. */
     private fun toss(t: Tile) {
         over = false
         if (!onSkip()) return home(t)
@@ -378,28 +378,40 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         stroke.shader = null; stroke.alpha = 255
     }
 
-    /** Koš na skladbu, která nejde pustit. Při tažení kartičky se zvětší. */
+    /** Koš na přeskočenou skladbu. Při tažení kartičky se zvětší, bez dost žetonů je tlumený. */
     private fun bin(canvas: Canvas, dt: Float) {
+        val cost = price()
+        val ready = table.tokens(table.turn) >= cost
         lift += ((if (over) 1f else if (dragging) 0.45f else 0f) - lift) * min(1f, dt * 12)
         val r = binSize * (1 + 0.32f * lift)
         canvas.save()
         canvas.translate(binX, binY)
         fill.color = 0x30000000
         canvas.drawCircle(0f, r * 0.1f, r * 1.05f, fill)
-        fill.color = if (over) 0xE0B3323A.toInt() else 0xB8141A2E.toInt()
+        fill.color = if (over && ready) 0xE0B3323A.toInt() else 0xB8141A2E.toInt()
         canvas.drawCircle(0f, 0f, r, fill)
         stroke.color = 0x80E4FFFA.toInt(); stroke.strokeWidth = r * 0.04f
         canvas.drawCircle(0f, 0f, r, stroke)
         val u = r / 27
-        stroke.color = CREAM; stroke.strokeWidth = 2.4f * u; stroke.strokeCap = Paint.Cap.ROUND
+        stroke.color = if (ready) CREAM else 0x70FFF8EA; stroke.strokeWidth = 2.4f * u; stroke.strokeCap = Paint.Cap.ROUND
         canvas.drawLine(-7 * u, -4 * u, -5.5f * u, 12 * u, stroke); canvas.drawLine(7 * u, -4 * u, 5.5f * u, 12 * u, stroke)
         canvas.drawLine(-5.5f * u, 12 * u, 5.5f * u, 12 * u, stroke)
         canvas.drawLine(-2.2f * u, 0f, -1.8f * u, 7.5f * u, stroke); canvas.drawLine(2.2f * u, 0f, 1.8f * u, 7.5f * u, stroke)
         // Víko se nad kartičkou otevře.
-        canvas.translate(-9 * u, -8 * u); canvas.rotate(if (over) -28 * lift else 0f)
+        canvas.translate(-9 * u, -8 * u); canvas.rotate(if (over && ready) -28 * lift else 0f)
         canvas.drawLine(0f, 0f, 18 * u, 0f, stroke); canvas.drawLine(6.5f * u, -3.4f * u, 11.5f * u, -3.4f * u, stroke)
         stroke.strokeCap = Paint.Cap.BUTT
         canvas.restore()
+        if (cost > 0) {
+            // Žeton s cenou na okraji koše.
+            val z = binSize * 0.36f
+            val x = binX + r * 0.76f
+            val y = binY + r * 0.7f
+            fill.color = if (ready) YELLOW else 0xFFA9A8B2.toInt()
+            canvas.drawCircle(x, y, z, fill)
+            text.color = INK; text.textSize = z * 1.4f; text.typeface = Typeface.DEFAULT_BOLD;
+            canvas.drawText("$cost", x - text.measureText("$cost") / 2, y + z * 0.5f, text)
+        }
     }
 
     private fun gap(canvas: Canvas, s: Seat) {

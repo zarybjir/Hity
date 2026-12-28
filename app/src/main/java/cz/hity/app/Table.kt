@@ -1,10 +1,13 @@
 package cz.hity.app
 
 /** Hra na obrazovce: hráči se střídají a řadí skladby do svých časových os. Balíček se během hry neopakuje. */
-class Table(val players: Int, private val deck: List<Song>, private val goal: Int = GOAL) {
+class Table(val players: Int, private val deck: List<Song>, private val goal: Int = GOAL, /** Žetony za interpreta a název. */ val bonus: Boolean = false) {
     enum class Phase { PLACING, SHOWN, OVER }
+    enum class Guess(val label: String) { ARTIST("Interpret +1"), TITLE("Název +1") }
 
     private val hands = List(players) { mutableListOf(deck[it]) }
+    private val purse = IntArray(players)
+    private val guessed = mutableSetOf<Guess>()
     private var drawn = players
 
     var turn = 0
@@ -52,9 +55,22 @@ class Table(val players: Int, private val deck: List<Song>, private val goal: In
         phase = if ((correct && line.size >= goal) || drawn == deck.size) Phase.OVER else Phase.SHOWN
     }
 
-    /** Vymění skladbu, kterou nejde pustit. Hráč zůstává na tahu. Vrací false, když v balíčku žádná další není. */
-    fun skip(): Boolean {
-        if (phase != Phase.PLACING || drawn == deck.size) return false
+    fun tokens(player: Int) = purse[player]
+    fun guessed(what: Guess) = what in guessed
+
+    /** Uznání interpreta nebo názvu po odkrytí kartičky, druhé klepnutí ho vrátí. Na správném místě kartičky nezáleží. */
+    fun guess(what: Guess) {
+        if (!bonus || phase != Phase.SHOWN) return
+        if (guessed.add(what)) purse[turn]++ else { guessed.remove(what); purse[turn]-- }
+    }
+
+    /** V balíčku je skladba na výměnu. */
+    val more get() = drawn < deck.size
+
+    /** Vymění skladbu za [price] žetonů, hráč zůstává na tahu. Vrací false, když chybí žetony nebo další skladba. */
+    fun skip(price: Int = 0): Boolean {
+        if (phase != Phase.PLACING || !more || purse[turn] < price) return false
+        purse[turn] -= price
         song = deck[drawn++]
         return true
     }
@@ -62,6 +78,7 @@ class Table(val players: Int, private val deck: List<Song>, private val goal: In
     fun next() {
         if (phase != Phase.SHOWN) return
         if (!correct) hands[turn].removeAt(place)
+        guessed.clear()
         turn = following
         song = deck[drawn++]
         place = -1
@@ -72,6 +89,7 @@ class Table(val players: Int, private val deck: List<Song>, private val goal: In
     companion object {
         const val GOAL = 10
         const val MAX_PLAYERS = 8
+        const val PRICE = 2 // žetony za přeskočení
 
         /** Každý hráč musí dostat první kartičku a aspoň jednu k zařazení. */
         fun needs(players: Int) = players * 2

@@ -41,7 +41,7 @@ fun Context.button(text: String, back: Int, front: Int, onClick: () -> Unit) = B
 }
 
 /** Přepínač ve filtru, vybraný je žlutý. */
-fun Context.chip(text: String, on: Boolean, onChange: (Boolean) -> Unit) = CheckBox(this).apply {
+fun Context.chip(text: String, on: Boolean, off: Int = 0x701C2238, onChange: (Boolean) -> Unit) = CheckBox(this).apply {
     this.text = text
     textSize = 15f
     gravity = Gravity.CENTER
@@ -51,7 +51,7 @@ fun Context.chip(text: String, on: Boolean, onChange: (Boolean) -> Unit) = Check
     val checked = intArrayOf(android.R.attr.state_checked)
     setTextColor(ColorStateList(arrayOf(checked, intArrayOf()), intArrayOf(INK, CREAM)))
     fun shape(fill: Int) = glass(fill, 12)
-    background = StateListDrawable().apply { addState(checked, shape(YELLOW)); addState(intArrayOf(), shape(0x701C2238)) }
+    background = StateListDrawable().apply { addState(checked, shape(YELLOW)); addState(intArrayOf(), shape(off)) }
     isChecked = on
     setOnCheckedChangeListener { _, c -> onChange(c) }
 }
