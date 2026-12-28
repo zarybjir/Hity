@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -17,63 +16,97 @@ import android.graphics.Shader
 import android.media.AudioManager
 import android.media.audiofx.Visualizer
 import android.os.SystemClock
+import android.util.Log
 import android.view.View
-import kotlin.math.cos
+import android.widget.FrameLayout
+import kotlin.math.ceil
 import kotlin.math.max
-import kotlin.math.sin
 
-/** Zvuk telefonu pro světla a vizualizaci. Vyžaduje oprávnění a zapnutou volbu, jinak se efekty jen klidně vlní. */
+/**
+ * Zvuk telefonu pro vizualizaci. Vyžaduje oprávnění a zapnutou volbu, jinak se obraz jen klidně vlní.
+ * Android každý kousek zvuku zesílí naplno, takže v něm údery zanikají. Skutečnou sílu proto doplňuje jeho měření hlasitosti,
+ * které je přesné i při ztlumeném telefonu.
+ */
 class Beat(private val ctx: Context) {
     val spectrum = Spectrum()
-    private var visualizer: Visualizer? = null
-    private var fft = ByteArray(0)
-    private var waveform = ByteArray(0)
-    private var playing = false
+    private val audio = ctx.getSystemService(AudioManager::class.java)
+    @Volatile private var reader: Reader? = null
+    @Volatile private var playing = false
     private var checkedAt = 0L
-    private var readAt = 0L
     private var triedAt = 0L
+    private var silentSince = 0L
 
-    fun start() {
+    /** Čte zvuk častěji, než telefon připravuje nové kousky, a nezávisle na rychlosti kreslení. */
+    private inner class Reader(private val v: Visualizer) : Thread("zvuk") {
+        @Volatile var run = true
+
+        override fun run() {
+            val pcm = ByteArray(v.captureSize)
+            val measured = Visualizer.MeasurementPeakRms()
+            val exact = runCatching { v.setMeasurementMode(Visualizer.MEASUREMENT_MODE_PEAK_RMS) == Visualizer.SUCCESS }.getOrDefault(false)
+            // Zvuk se míchá po celých násobcích výstupního bloku, nejméně po 20 ms.
+            val block = (audio.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toFloatOrNull() ?: 960f) / (audio.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toFloatOrNull() ?: 48000f)
+            val loudness = Loudness(if (block > 0) block * ceil(0.02f / block) else 0.02f)
+            var last = SystemClock.elapsedRealtimeNanos()
+            try {
+                while (run) {
+                    val now = SystemClock.elapsedRealtimeNanos()
+                    val span = ((now - last) / 1e9f).coerceAtMost(0.2f)
+                    last = now
+                    if (playing) {
+                        val known = exact && v.getMeasurementPeakRms(measured) == Visualizer.SUCCESS
+                        if (known) loudness.measure(measured.mRms, measured.mPeak, span)
+                        if (v.getWaveForm(pcm) == Visualizer.SUCCESS) spectrum.hear(pcm, v.samplingRate / 1000, span, if (known) loudness.now else 0f)
+                    }
+                    sleep(if (playing) 8 else 100)
+                }
+            } catch (e: Exception) {
+                Log.w("Hity", "Čtení zvuku skončilo", e) // za chvíli se zkusí znovu
+            }
+            runCatching { v.enabled = false }
+            v.release()
+        }
+    }
+
+    @Synchronized fun start() {
         if (!allowed(ctx)) return
         triedAt = SystemClock.uptimeMillis()
         // Některé telefony čtení společného výstupu nedovolí. Starší čtení se zahodí, až když se podaří nové.
         runCatching {
             Visualizer(0).apply {
                 enabled = false
-                captureSize = Visualizer.getCaptureSizeRange()[1]
+                captureSize = 1024.coerceIn(Visualizer.getCaptureSizeRange()[0], Visualizer.getCaptureSizeRange()[1])
                 enabled = true
             }
-        }.onSuccess { v ->
-            stop()
-            fft = ByteArray(v.captureSize)
-            waveform = ByteArray(v.captureSize)
-            visualizer = v
-        }
+        }.onSuccess { v -> stop(); reader = Reader(v).also { it.start() } }
     }
 
-    fun stop() {
-        visualizer?.let { runCatching { it.enabled = false; it.release() } }
-        visualizer = null
+    @Synchronized fun stop() {
+        reader?.run = false
+        reader = null
     }
 
-    fun step(dt: Float) {
+    /** [idle]: bez skladby se obraz klidně vlní. */
+    fun step(dt: Float, idle: Boolean = false) {
         val now = SystemClock.uptimeMillis()
         if (now - checkedAt > 300) {
             checkedAt = now
-            playing = ctx.getSystemService(AudioManager::class.java).isMusicActive
+            playing = audio.isMusicActive
             if (playing && !spectrum.heard && now - triedAt > 6000) start()
         }
-        val v = visualizer
-        if (v != null && playing && now - readAt >= 24) {
-            val span = ((now - readAt) / 1000f).coerceAtMost(0.2f)
-            readAt = now
-            runCatching { if (v.getFft(fft) == Visualizer.SUCCESS && v.getWaveForm(waveform) == Visualizer.SUCCESS) spectrum.hear(fft, waveform, span) }
-        }
-        spectrum.step(dt, playing)
+        if (!playing || spectrum.heard) silentSince = now
+        deaf = now - silentSince > 5000
+        spectrum.step(dt, playing || idle)
     }
 
+    /** Hudba hraje, ale vizualizace ji delší dobu neslyší. */
+    @Volatile var deaf = false
+        private set
+
+    val trouble get() = if (!permitted(ctx)) "chybí povolení" else if (!allowed(ctx)) "čtení zvuku je vypnuté" else "telefon čtení zvuku nedovolil"
+
     /** Stav pro nabídku. */
-    val state get() = if (!allowed(ctx)) "vypnuto" else if (spectrum.heard) "zapnuto" else "zvuk není slyšet"
+    val state get() = if (!permitted(ctx)) "chybí povolení" else if (!allowed(ctx)) "vypnuto" else if (spectrum.heard) "zapnuto" else "zvuk není slyšet"
 
     companion object {
         const val ON = "svetla"
@@ -84,27 +117,16 @@ class Beat(private val ctx: Context) {
     }
 }
 
-/** Skleněný stůl: světla a vizualizace pod sklem. Motiv vychází z žánru, jeho barvy z ID skladby, aby neprozradily rok. */
-class Glow(ctx: Context) {
-    private val prefs = ctx.getSharedPreferences("nastaveni", Context.MODE_PRIVATE)
+/** Skleněná deska nad vizualizací: hrana, odlesky a okraj, který na neonovém stole svítí s hudbou. */
+class Glow(ctx: Context, private val stage: Stage) {
     private val dp = ctx.resources.displayMetrics.density
-    private val scene = Scene(dp)
-    private var mood = Mood.CALM
-    private var motif = Motif.CALM
-    private var look = Look.CALM
-    private var before = Look.CALM.base
-    private var lights = emptyList<Shader>()
-    private var since = 0L
     private var w = 0f
     private var h = 0f
-    // Světla jsou rozmazaná, stačí je počítat v malém rozlišení a roztáhnout.
-    private var small = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-    private var smallCanvas = Canvas(small)
     private var rim = Bitmap.createBitmap(1, 1, Bitmap.Config.ALPHA_8)
-    private val stretch = Paint(Paint.FILTER_BITMAP_FLAG)
     private val area = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val words = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CREAM; textAlign = Paint.Align.CENTER }
     private val matrix = Matrix()
     private val pane = RectF()
     private var slab = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
@@ -112,35 +134,18 @@ class Glow(ctx: Context) {
     private var turn = 0f
 
     /** Barva skladby pro mezeru a obrysy. */
-    val color get() = look.colors[0]
-    val bright get() = look.bright
+    val color get() = stage.look.colors[0]
+    val bright get() = stage.look.bright
 
     /** Kolem skryté kartičky je na neonovém stole záře, jinde stín. */
-    val halo get() = if (look.glow > 0) color else Color.BLACK
+    val halo get() = if (stage.look.glow > 0) color else Color.BLACK
 
-    /** Bez skladby svítí klidná úvodní obrazovka. */
-    fun song(song: Song?) {
-        before = look.base
-        mood = Mood.of(song)
-        motif = Mood.motif(song)
-        look = motif.looks[((song?.youtube?.hashCode() ?: 0) and 0xFFFF) % motif.looks.size]
-        lights = look.colors.map { RadialGradient(0f, 0f, 1f, intArrayOf(it, it and 0xFFFFFF or (0x55 shl 24), it and 0xFFFFFF), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP) }
-        since = SystemClock.uptimeMillis()
-    }
-
-    /** Plocha pro vizualizaci, její střed a dosah. */
-    fun space(space: RectF, cx: Float, cy: Float, r: Float) = scene.size(space, cx, cy, r)
-
-    /** Vizualizace je přes celou plochu, dokud ji nezmenší [space]. */
     fun size(w: Float, h: Float) {
         this.w = w
         this.h = h
-        scene.size(RectF(0f, 0f, w, h), w / 2, h / 2, minOf(w, h) * 0.55f)
         val m = 5 * dp
         pane.set(m, m, w - m, h - m)
         area.set(0f, 0f, w, h)
-        small = Bitmap.createBitmap((w / SMALL).toInt() + 1, (h / SMALL).toInt() + 1, Bitmap.Config.ARGB_8888)
-        smallCanvas = Canvas(small).apply { scale(small.width / w, small.height / h) }
         rim = Bitmap.createBitmap((w / 3).toInt() + 1, (h / 3).toInt() + 1, Bitmap.Config.ALPHA_8)
         Canvas(rim).apply {
             scale(rim.width / w, rim.height / h)
@@ -209,46 +214,27 @@ class Glow(ctx: Context) {
         }
     }
 
-    private fun orb(i: Int, x: Float, y: Float, r: Float, alpha: Float) {
-        val s = lights[i]
-        matrix.setScale(r, r); matrix.postTranslate(x, y)
-        s.setLocalMatrix(matrix)
-        paint.shader = s
-        paint.alpha = (255 * alpha.coerceIn(0f, 1f)).toInt()
-        smallCanvas.drawRect(maxOf(0f, x - r), maxOf(0f, y - r), minOf(w, x + r), minOf(h, y + r), paint)
-        paint.shader = null
+    /** Krátké sdělení na spodní hraně [bottom], když obraz nereaguje na hudbu. */
+    fun hint(canvas: Canvas, bottom: Float) {
+        val text = stage.hint ?: return
+        words.textSize = 13 * dp
+        words.textSize *= minOf(1f, (w - 48 * dp) / words.measureText(text))
+        val half = words.measureText(text) / 2 + 12 * dp
+        area.set(w / 2 - half, bottom - 26 * dp, w / 2 + half, bottom)
+        paint.color = 0xB4060A14.toInt()
+        canvas.drawRoundRect(area, 13 * dp, 13 * dp, paint)
+        area.set(0f, 0f, w, h)
+        canvas.drawText(text, w / 2, bottom - 8.5f * dp, words)
     }
 
     /** Vrací sílu hudby pro ostatní části stolu. */
-    fun draw(canvas: Canvas, dt: Float, beat: Beat): Float {
-        beat.step(dt)
-        val level = beat.spectrum.level
-        turn += dt * (mood.bpm / 100f) * (0.25f + level * 0.9f)
-        val fade = ((SystemClock.uptimeMillis() - since) / 900f).coerceIn(0f, 1f)
-        small.eraseColor(mix(before, look.base, fade))
-        if (look.light > 0) for (i in 0 until 4) {
-            val a = turn * (0.55f + i * 0.13f) + i * 1.7f
-            orb(i, w * (0.5f + 0.42f * cos(a)), h * (0.5f + 0.42f * sin(a * 0.83f + i)),
-                max(w, h) * (0.32f + 0.16f * level * (if (i % 2 == 0) 1f else 0.5f)), look.light * fade * (0.5f + 0.5f * level))
-        }
-        val scenes = prefs.getBoolean(SCENES, true) // vypnuté vizualizace nechají jen barvu stolu a světla
-        if (scenes) {
-            scene.step(mood, look, beat.spectrum, dt)
-            scene.lights(motif) { i, x, y, r, a -> orb(i, x, y, r, a * fade) }
-        }
-        canvas.drawBitmap(small, null, area, stretch)
-        // Sklo: matný povlak, pod ním vizualizace, nad ní deska s broušenou hranou a odlesky. Na neonovém stole okraj svítí s hudbou.
-        val corner = 26 * dp
-        if (look.glow > 0) {
-            paint.color = 0x7A080A18
-            canvas.drawRoundRect(pane, corner, corner, paint)
-        }
-        paint.color = Color.BLACK
-        if (scenes) scene.draw(canvas, motif, fade)
-        if (look.glow == 0f) canvas.drawRect(area, grain) // zrno papíru místo záře
-        // Bez neonu je okraj jen jemně zatmavený.
+    fun draw(canvas: Canvas, dt: Float): Float {
+        val level = stage.beat.spectrum.level
+        turn += dt * (0.25f + level * 0.9f)
+        if (!stage.drawing) canvas.drawColor(stage.look.base) // než se vizualizace rozběhne
+        val glow = stage.look.glow
         paint.color = halo
-        paint.alpha = if (look.glow > 0) (255 * fade * look.glow * (0.45f + 0.55f * level)).toInt() else 70
+        paint.alpha = if (glow > 0) (255 * glow * (0.45f + 0.55f * level)).toInt() else 70
         canvas.drawBitmap(rim, null, area, paint)
         canvas.drawBitmap(slab, 0f, 0f, null)
         // Odlesk, který se po skle pomalu přesouvá.
@@ -257,47 +243,37 @@ class Glow(ctx: Context) {
         glint?.setLocalMatrix(matrix)
         paint.color = Color.BLACK
         paint.shader = glint
-        canvas.drawRoundRect(pane, corner, corner, paint)
+        canvas.drawRoundRect(pane, 26 * dp, 26 * dp, paint)
         paint.shader = null
         return level
-    }
-
-    private fun mix(a: Int, b: Int, k: Float): Int {
-        fun part(shift: Int) = ((a shr shift and 255) * (1 - k) + (b shr shift and 255) * k).toInt() shl shift
-        return (0xFF shl 24) or part(16) or part(8) or part(0)
-    }
-
-    companion object {
-        const val SCENES = "vizualizace"
-        private val grain = Paint().apply {
-            val random = kotlin.random.Random(7)
-            val dots = IntArray(128 * 128) { val v = random.nextInt(12); if (random.nextBoolean()) v shl 24 else (v shl 24) or 0xFFFFFF }
-            shader = BitmapShader(Bitmap.createBitmap(dots, 128, 128, Bitmap.Config.ARGB_8888), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
-        }
-        private const val SMALL = 10
     }
 }
 
 /** Skleněné pozadí ostatních obrazovek, stejné jako herní stůl. */
-class Glass(ctx: Context, private val song: () -> Song?) : View(ctx) {
-    private val beat = Beat(ctx.applicationContext)
-    private val glow = Glow(ctx)
+class Glass(ctx: Context, private val song: () -> Song?) : FrameLayout(ctx) {
+    private val stage = Stage(ctx)
     private var shown: Song? = null
-    private var frame = 0L
 
-    init { glow.song(null) }
+    init {
+        addView(stage, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        addView(Sheet(ctx), LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+    }
 
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); if (song() != null) beat.start() }
-    override fun onDetachedFromWindow() { beat.stop(); super.onDetachedFromWindow() }
-    override fun onSizeChanged(w: Int, h: Int, oldW: Int, oldH: Int) = glow.size(w.toFloat(), h.toFloat())
+    private inner class Sheet(ctx: Context) : View(ctx) {
+        private val glow = Glow(ctx, stage)
+        private var frame = 0L
 
-    override fun onDraw(canvas: Canvas) {
-        val now = SystemClock.uptimeMillis()
-        val next = song()
-        if (next !== shown) { shown = next; glow.song(next) }
-        glow.draw(canvas, ((now - frame) / 1000f).coerceIn(0f, 0.05f), beat)
-        frame = now
-        // Klidnému úvodu stačí méně snímků.
-        if (next == null) postInvalidateDelayed(33) else postInvalidateOnAnimation()
+        override fun onSizeChanged(w: Int, h: Int, oldW: Int, oldH: Int) = glow.size(w.toFloat(), h.toFloat())
+
+        override fun onDraw(canvas: Canvas) {
+            val now = SystemClock.uptimeMillis()
+            val next = song()
+            if (next !== shown) { shown = next; stage.song(next) }
+            glow.draw(canvas, ((now - frame) / 1000f).coerceIn(0f, 0.05f))
+            frame = now
+            glow.hint(canvas, height - 12 * resources.displayMetrics.density)
+            // Klidnému úvodu stačí méně snímků.
+            if (next == null) postInvalidateDelayed(33) else postInvalidateOnAnimation()
+        }
     }
 }

@@ -21,7 +21,9 @@ import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.random.Random
 
 /**
@@ -69,11 +71,21 @@ class BoardView(context: Context, private val table: Table, private val facing: 
     private var rings = 0f
     private val sparks = mutableListOf<Spark>()
 
-    private val beat = Beat(context.applicationContext)
-    private val glow = Glow(context)
+    /** Vizualizace, leží pod touto plochou. */
+    val stage = Stage(context)
+    private val glow = Glow(context, stage)
+    private val rim = Rim(table, facing, resources.displayMetrics.density)
+
+    /** Letící mince nebo světlo. Souřadnice jsou v obrazovce, [done] nastane po přistání. */
+    private class Flight(val x: Float, val y: Float, val toX: Float, val toY: Float, val color: Int, val delay: Float, val done: () -> Unit) { var t = -delay }
+    private val flights = mutableListOf<Flight>()
+    private val coins = IntArray(table.players) { table.tokens(it) } // mince ležící na paletě, bez těch na cestě
+    private val known = IntArray(table.players) { table.tokens(it) }
+    private var bigTill = 0L
+    private var pop = 0f // zvětšení otočené kartičky, aby šla dobře přečíst
 
     /** Stav čtení zvuku pro nabídku. */
-    val hearing get() = beat.state
+    val hearing get() = stage.beat.state
 
     /** Střed stolu a velikost skryté kartičky, podle nich se rozmístí ovládání. */
     var middle = 0f
@@ -83,7 +95,6 @@ class BoardView(context: Context, private val table: Table, private val facing: 
     private var zoneTop = 0f
     private var zoneBottom = 0f
     private var side = 0f
-    private var reach = 0f
     private var binX = 0f
     private var binY = 0f
     private var binSize = 0f
@@ -99,27 +110,24 @@ class BoardView(context: Context, private val table: Table, private val facing: 
     private val box = RectF()
     private val gloss = LinearGradient(0f, -0.5f, 0f, 0.5f, 0x40FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
 
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); beat.start() }
-    override fun onDetachedFromWindow() { beat.stop(); super.onDetachedFromWindow() }
-
     /** Po změně volby světel v nabídce. */
-    fun relight() { beat.stop(); beat.start() }
+    fun relight() { stage.beat.stop(); stage.beat.start() }
 
     override fun onSizeChanged(w: Int, h: Int, oldW: Int, oldH: Int) {
         val dp = resources.displayMetrics.density
         val wide = w > h && !facing
         card = min(170 * dp, if (facing) min(h * 0.2f, w * 0.34f) else if (wide) h * 0.3f else min(w * 0.36f, h * 0.2f))
-        middle = if (facing) h / 2f else if (wide) 24 * dp + card / 2 else h * 0.4f
+        middle = if (facing) h / 2f else if (wide) 30 * dp + card / 2 else h * 0.4f
         zoneTop = middle + card / 2 + 18 * dp
-        zoneBottom = h - (if (facing) 92 else if (wide) 22 else 40) * dp
+        zoneBottom = h - (if (facing) 34 else if (wide) 30 else 40) * dp
         side = (if (wide) 40 else 18) * dp
         // Koš je vždy po levé ruce hráče na tahu.
         binSize = 27 * dp
         binX = if (facing) side + 64 * dp + 20 * dp + binSize else side + binSize + 5 * dp
         binY = if (wide) zoneTop - 18 * dp - binSize else if (facing) middle else middle + 40 * dp
         glow.size(w.toFloat(), h.toFloat())
+        rim.size(w.toFloat(), h.toFloat())
         seats.forEach { it.tall = 0f }
-        reach = if (wide || facing) card * 1.15f else w * 0.5f
         dragging = false
         blind = null
         refresh(true)
@@ -133,8 +141,8 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         seats.forEach { deal(it, jump) }
         if (table.phase == Table.Phase.PLACING) {
             blind = Tile(table.song, width / 2f, middle).apply { scale = 0f }
-            glow.song(table.song)
-        } else if (jump) glow.song(table.song)
+            stage.song(table.song)
+        } else if (jump) stage.song(table.song)
         flipAt = 0
         if (jump) seats.forEach { s -> s.rows.flatten().forEach { it.x = it.toX; it.y = it.toY; it.vx = 0f; it.vy = 0f } }
         invalidate()
@@ -202,7 +210,12 @@ class BoardView(context: Context, private val table: Table, private val facing: 
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        val t = blind ?: return true
+        val t = blind
+        if (t == null) {
+            // Klepnutí odkrytou kartičku znovu zvětší nebo zmenší.
+            if (e.actionMasked == MotionEvent.ACTION_DOWN && flipAt > 0) SystemClock.uptimeMillis().let { bigTill = if (it < bigTill) it else it + 5000 }
+            return true
+        }
         val turned = seat.index == 1
         val x = if (turned) width - e.x else e.x
         val y = if (turned) height - e.y else e.y
@@ -257,6 +270,13 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         aim(s)
         flipAt = SystemClock.uptimeMillis()
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        pop = 0f
+        bigTill = flipAt + 5000
+        if (table.correct) {
+            val to = rim.cell(table.turn, table.score(table.turn) - 1)
+            val o = seat.index == 1
+            for (k in 0 until 5) flights += Flight(if (o) width - t.toX else t.toX, if (o) height - t.toY else t.toY, to[0], to[1], Mark.color(table.turn), 0.35f + k * 0.05f) {}
+        }
         if (table.correct) burst(t, if (table.phase == Table.Phase.OVER) 160 else 36)
         onPlaced()
     }
@@ -280,12 +300,16 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         for (s in seats) { val to = s.rows.size * s.size / 2 + card * 0.06f; s.tall = if (s.tall == 0f) to else s.tall + (to - s.tall) * min(1f, dt * 8) }
         val center = (zoneTop + zoneBottom) / 2
         space.set(0f, if (facing) height - center + seats[1].tall else 0f, width.toFloat(), center - seats[0].tall)
-        glow.space(space, width / 2f, middle, reach)
-        val level = glow.draw(canvas, dt, beat)
+        stage.space(space, width / 2f, middle, card / 2)
+        val level = glow.draw(canvas, dt)
         rings += dt * (12 + 70 * level)
+        rim.draw(canvas, dt, level)
+        purses()
+        glow.hint(canvas, space.bottom - 6 * resources.displayMetrics.density)
 
         for (s in seats) turned(canvas, s) {
             zone(canvas, s, level)
+            coins(canvas, s, now)
             if (s === seat && gapRow >= 0) gap(canvas, s)
             leaving?.takeIf { it.first === s }?.let { (_, t) ->
                 val k = 1 - (now - leftAt) / 450f
@@ -301,6 +325,13 @@ class BoardView(context: Context, private val table: Table, private val facing: 
             placed?.let { t ->
                 // Otočení: zúží se rubem, rozšíří se s rokem.
                 val flip = ((now - flipAt) / 480f).coerceIn(0f, 1f)
+                // Po otočení se kartička na chvíli zvětší, jméno a název si tak přečtou všichni.
+                pop += ((if (flip > 0.5f && now < bigTill) 1f else 0f) - pop) * min(1f, dt * 9)
+                val big = 1 + max(0f, min(2.1f, card * 1.3f / s.size) - 1) * pop
+                val room = s.size * 0.5f * big + 14 * resources.displayMetrics.density
+                canvas.save()
+                canvas.translate(t.x.coerceIn(room, max(room, width - room)) - t.x, t.y.coerceIn(room, max(room, height - room)) - t.y)
+                canvas.scale(big, big, t.x, t.y)
                 at(canvas, t) {
                     canvas.scale(abs(1 - 2 * flip).coerceAtLeast(0.02f), 1f)
                     if (flip < 0.5f) back(canvas, s.size) else {
@@ -312,14 +343,26 @@ class BoardView(context: Context, private val table: Table, private val facing: 
                         canvas.drawRect(box, stroke)
                     }
                 }
+                canvas.restore()
             }
         }
         if (blind != null || thrown != null) turned(canvas, seat) {
             bin(canvas, dt)
             thrown?.let { t -> if (t.scale < 0.04f) thrown = null else at(canvas, t) { back(canvas, card) } }
         }
-        blind?.let { t -> turned(canvas, seat) { at(canvas, t) { halo(canvas, card, glow.halo, 0.45f + 0.55f * level); back(canvas, card) } } }
+        blind?.let { t -> turned(canvas, seat) { at(canvas, t) { halo(canvas, card, Mark.color(table.turn), 0.45f + 0.55f * level); back(canvas, card) } } }
 
+        // Soupeř naproti vidí odkrytou kartičku otočenou k sobě.
+        if (facing && pop > 0.02f && table.phase != Table.Phase.PLACING) seat.rows.flatten().getOrNull(table.place)?.let { t ->
+            val z = card * 1.3f
+            canvas.save()
+            if (seat.index == 0) canvas.rotate(180f, width / 2f, height / 2f)
+            canvas.translate(width / 2f, (zoneTop + zoneBottom) / 2); canvas.scale(pop * z / seat.size, pop * z / seat.size)
+            halo(canvas, seat.size, if (table.correct) GOOD else BAD, 0.8f)
+            face(canvas, t, seat.size)
+            canvas.restore()
+        }
+        fly(canvas, dt)
         val it = sparks.iterator()
         while (it.hasNext()) {
             val p = it.next()
@@ -370,7 +413,8 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         canvas.drawRoundRect(box, c, c, fill)
         fill.shader = null; fill.alpha = 255
         if (active) {
-            stroke.color = glow.color; stroke.alpha = (90 + 120 * level).toInt(); stroke.strokeWidth = card * 0.045f
+            // Barva hráče na tahu: svítí v ní okraj stolu, paleta i skrytá kartička.
+            stroke.color = Mark.color(table.turn); stroke.alpha = (150 + 105 * level).toInt(); stroke.strokeWidth = card * 0.04f
             canvas.drawRoundRect(box, c, c, stroke)
         }
         stroke.color = Color.BLACK; stroke.shader = EDGE; stroke.alpha = if (active) 255 else 170; stroke.strokeWidth = card * 0.016f
@@ -402,15 +446,65 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         canvas.drawLine(0f, 0f, 18 * u, 0f, stroke); canvas.drawLine(6.5f * u, -3.4f * u, 11.5f * u, -3.4f * u, stroke)
         stroke.strokeCap = Paint.Cap.BUTT
         canvas.restore()
-        if (cost > 0) {
-            // Žeton s cenou na okraji koše.
-            val z = binSize * 0.36f
-            val x = binX + r * 0.76f
-            val y = binY + r * 0.7f
-            fill.color = if (ready) YELLOW else 0xFFA9A8B2.toInt()
-            canvas.drawCircle(x, y, z, fill)
-            text.color = INK; text.textSize = z * 1.4f; text.typeface = Typeface.DEFAULT_BOLD;
-            canvas.drawText("$cost", x - text.measureText("$cost") / 2, y + z * 0.5f, text)
+        // Cena je vidět jako místa na mince, která se zaplní podle toho, kolik jich hráč má.
+        for (i in 0 until cost) {
+            val z = binSize * 0.34f
+            Mark.coin(canvas, binX + (i - (cost - 1) / 2f) * z * 2.15f, binY + r + z * 0.35f, z, faint = coins[table.turn] <= i)
+        }
+    }
+
+    /** Kde na paletě leží mince: na horní hraně vpravo, při větším počtu těsněji. */
+    private fun coinX(i: Int, count: Int): Float { val r = coinSize(); return width - side * 0.7f - r * 1.9f - i * min(r * 1.55f, (width * 0.42f) / max(1, count)) }
+    private fun coinY(s: Seat) = (zoneTop + zoneBottom) / 2 - s.tall - coinSize() * 0.25f
+    private fun coinSize() = 11 * resources.displayMetrics.density
+
+    private fun coins(canvas: Canvas, s: Seat, now: Long) {
+        if (!table.bonus) return
+        val p = if (facing) s.index else table.turn
+        for (i in coins[p] - 1 downTo 0) {
+            // Občas se jedna mince leskne a pootočí.
+            val spin = ((now / 1000f + i * 0.7f) % 6f).let { if (it < 0.7f) kotlin.math.cos(it / 0.7f * 2 * Math.PI.toFloat()) else 1f }
+            Mark.coin(canvas, coinX(i, coins[p]), coinY(s), coinSize(), spin)
+        }
+    }
+
+    /** Změnu žetonů ukáže cesta mincí: uznaná přiletí od středu, zaplacená odletí do koše. */
+    private fun purses() {
+        for (p in known.indices) {
+            val to = table.tokens(p)
+            val s = seats[if (facing) p else 0]
+            fun flip(x: Float, y: Float) = if (s.index == 1) width - x to height - y else x to y
+            while (known[p] < to) {
+                val (x, y) = flip(width / 2f, middle); val (a, b) = flip(coinX(known[p], known[p] + 1), coinY(s))
+                known[p]++
+                flights += Flight(x, y, a, b, 0, 0f) { coins[p] = min(coins[p] + 1, table.tokens(p)) }
+            }
+            var k = 0
+            while (known[p] > to) {
+                known[p]--
+                val (x, y) = flip(coinX(known[p], known[p] + 1), coinY(s))
+                val (a, b) = if (table.phase == Table.Phase.PLACING) flip(binX, binY) else flip(width / 2f, middle)
+                flights += Flight(x, y, a, b, 0, 0.12f * k++) {}
+                coins[p] = min(coins[p], known[p])
+            }
+        }
+    }
+
+    private fun fly(canvas: Canvas, dt: Float) {
+        val i = flights.iterator()
+        while (i.hasNext()) {
+            val f = i.next()
+            f.t += dt * 1.7f
+            if (f.t < 0) continue
+            if (f.t >= 1) { f.done(); i.remove(); continue }
+            val k = f.t * f.t * (3 - 2 * f.t)
+            // Obloukem, mince se přitom převrací.
+            val bow = sin(k * Math.PI.toFloat()) * card * 0.5f
+            val x = f.x + (f.toX - f.x) * k; val y = f.y + (f.toY - f.y) * k - bow
+            if (f.color == 0) Mark.coin(canvas, x, y, coinSize() * (1 + 0.7f * sin(k * Math.PI.toFloat())), kotlin.math.cos(f.t * 12)) else {
+                fill.color = f.color; fill.alpha = 90; canvas.drawCircle(x, y, card * 0.1f, fill)
+                fill.color = Color.WHITE; canvas.drawCircle(x, y, card * 0.035f, fill)
+            }
         }
     }
 

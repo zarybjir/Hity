@@ -2,6 +2,7 @@ package cz.hity.app
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MoodTest {
@@ -23,5 +24,10 @@ class MoodTest {
         val first = Mood.motif(song(50, Style.FOLK))
         assertNotEquals(first, Mood.motif(song(51, Style.FOLK)))
         assertEquals(first, Mood.motif(song(50, Style.FOLK)))
+    }
+
+    @Test fun `kazda vizualizace ma soubor a nekde se hraje`() {
+        for (m in Motif.entries) assertTrue(m.name, java.io.File("src/main/assets/sceny/${m.file}.glsl").isFile)
+        assertEquals(Motif.entries.toSet(), Mood.entries.flatMap { it.motifs.toList() }.toSet())
     }
 }

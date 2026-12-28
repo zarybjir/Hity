@@ -26,7 +26,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 
 class MainActivity : Activity() {
     private lateinit var note: TextView
-    private var starting = false
+    private var after: (() -> Unit)? = null // čeká se na odpověď o oprávnění
     private lateinit var coverText: TextView
     private lateinit var coverButton: Button
     private val list by lazy { Cards.parse(assets.open("skladby.csv").bufferedReader().use { it.readText() }) }
@@ -46,8 +46,8 @@ class MainActivity : Activity() {
         val more = column(this).apply { setPadding(dp(24), dp(8), dp(24), dp(32)) }
         box.addView(label("Hity", 48f, CREAM, true), wide(0))
         box.addView(label("Hádání roku skladeb", 18f, CREAM), wide(0))
-        box.addView(button("Hrát na obrazovce", YELLOW, INK) { openTable() }.apply { textSize = 22f; minHeight = dp(72) }, wide(dp(16)))
-        box.addView(button("Hrát bez kartiček", CREAM, INK) { play() }, wide(dp(12)))
+        box.addView(button("Hrát na obrazovce", YELLOW, INK) { offerSound(::choosePlayers) }.apply { textSize = 22f; minHeight = dp(72) }, wide(dp(16)))
+        box.addView(button("Hrát bez kartiček", CREAM, INK) { offerSound(::play) }, wide(dp(12)))
         count = label("", 16f, CREAM).apply { gravity = Gravity.CENTER }
         box.addView(count, wide(dp(8)))
         val settings = column(this).apply { visibility = View.GONE }
@@ -68,8 +68,8 @@ class MainActivity : Activity() {
         settings.addView(label("Zobrazení odpovědi", 18f, CREAM, true), wide(dp(20)))
         settings.addView(radio(Reveal.entries.map { it.label }, mode.ordinal) { prefs.edit().putString(MODE, Reveal.entries[it].name).apply() }, wide(0))
         settings.addView(label("Vizualizace a světla", 18f, CREAM, true), wide(dp(20)))
-        lights = chip("Podle hudby", Beat.allowed(this)) { on -> if (on && !Beat.permitted(this)) askLights() else setLights(on) }
-        val shown = chip("Vizualizace", prefs.getBoolean(Glow.SCENES, true)) { prefs.edit().putBoolean(Glow.SCENES, it).apply() }
+        lights = chip("Podle hudby", Beat.allowed(this)) { on -> if (on && !Beat.permitted(this)) askLights {} else setLights(on) }
+        val shown = chip("Vizualizace", prefs.getBoolean(Stage.SCENES, true)) { prefs.edit().putBoolean(Stage.SCENES, it).apply() }
         settings.addView(LinearLayout(this).apply { addView(shown, share(0)); addView(lights, share(dp(8))) }, wide(dp(8)))
         settings.addView(label(LIGHTS, 16f, CREAM), wide(dp(4)))
         settings.addView(label("Stejná hlasitost skladeb", 18f, CREAM, true), wide(dp(20)))
@@ -162,6 +162,10 @@ class MainActivity : Activity() {
         val missing = if (Cover.allowed(this)) View.GONE else View.VISIBLE
         coverText.visibility = missing
         coverButton.visibility = missing
+        if (after == null) uncover()
+    }
+
+    private fun uncover() {
         // Návrat z odkrytého přehrávače: rozehraná skladba dál čeká na tip.
         val t = table
         if (t != null && !Cover.visible) {
@@ -181,6 +185,10 @@ class MainActivity : Activity() {
         if (intent.getBooleanExtra(SCAN, false)) {
             intent.removeExtra(SCAN)
             scan()
+        }
+        if (intent.getBooleanExtra(SOUND, false)) {
+            intent.removeExtra(SOUND)
+            askLights {}
         }
     }
 
@@ -204,20 +212,26 @@ class MainActivity : Activity() {
         lights.isChecked = on
     }
 
-    private fun askLights() = requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+    /** [then] pokračuje po odpovědi. Do té doby se stůl nevrací, zakryl by systémový dotaz. */
+    private fun askLights(then: () -> Unit) {
+        after = then
+        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+    }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
         setLights(Beat.permitted(this))
-        if (starting) { starting = false; choosePlayers() }
+        val then = after ?: return
+        after = null
+        if (table == null && game.song == null) then() else uncover()
     }
 
-    /** Před první hrou nabídne světla podle hudby, potom už jen v nastavení. */
-    private fun openTable() {
-        if (prefs.contains(Beat.ON) || !ready()) return choosePlayers()
-        AlertDialog.Builder(this).setTitle("Světla herního stolu podle hudby").setMessage(LIGHTS.substringAfter("Volba Podle hudby: ").replaceFirstChar { it.uppercase() })
-            .setPositiveButton("Povolit") { _, _ -> starting = true; askLights() }
-            .setNegativeButton("Bez zvuku") { _, _ -> setLights(false); choosePlayers() }.show()
+    /** Před první hrou nabídne vizualizaci podle hudby, potom už jen v nastavení a v nabídce hry. */
+    private fun offerSound(then: () -> Unit) {
+        if (prefs.contains(Beat.ON) || !prefs.getBoolean(Stage.SCENES, true) || !ready()) return then()
+        AlertDialog.Builder(this).setTitle("Vizualizace podle hudby").setMessage(SOUND_USE)
+            .setPositiveButton("Povolit") { _, _ -> askLights(then) }
+            .setNegativeButton("Bez zvuku") { _, _ -> setLights(false); then() }.show()
     }
 
     private fun choosePlayers() {
@@ -277,8 +291,9 @@ class MainActivity : Activity() {
         private const val BONUS = "zetony"
         const val TOKENS = "Hráč řekne interpreta a název nahlas, než kartičku umístí. Po otočení kartičky ostatní klepnutím uznají, co bylo správně. Za každou správnou odpověď je jeden žeton. " +
             "Za ${Table.PRICE} žetony jde skladbu přeskočit přetažením kartičky na koš. Skladba, která se nespustila, se mění zdarma. Změna platí od další hry."
-        const val LIGHTS = "Vypnutá vizualizace nechá jen barvu stolu a světla. Volba Podle hudby: světla a vizualizace mohou reagovat na právě hranou skladbu. Android k tomu vyžaduje oprávnění k mikrofonu. " +
-            "Zvuk se neukládá ani neodesílá. Bez oprávnění se jen klidně vlní."
+        const val SOUND = "zvuk"
+        private const val SOUND_USE = "Vizualizace může reagovat na právě hranou skladbu. Android k tomu vyžaduje oprávnění k mikrofonu. Zvuk se neukládá ani neodesílá. Bez oprávnění se obraz jen klidně vlní."
+        const val LIGHTS = "Vypnutá vizualizace nechá jen barvu stolu. Volba Podle hudby: $SOUND_USE"
         const val VOLUME = "Hlasitost vyrovnává YouTube Music. Zapnutí: Nastavení, Přehrávání, Stálá hlasitost (Consistent volume). " +
             "Názvy se mohou podle verze lišit."
         const val RULES = "Bez kartiček: aplikace pustí náhodnou skladbu. Každý napíše svůj tip na rok na papírek. " +

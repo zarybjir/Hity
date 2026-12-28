@@ -86,6 +86,11 @@ class Table(val players: Int, private val deck: List<Song>, private val goal: In
         phase = Phase.PLACING
     }
 
+    /** Stav hry slovy pro čtečku obrazovky. */
+    fun describe() = (0 until players).joinToString(". ", if (phase == Phase.PLACING) "Na tahu je ${Mark.NAMES[turn]}. " else "${song.year}, ${song.artist}: ${song.title}, ${if (correct) "správně" else "špatné místo"}. ") { p ->
+        "${Mark.NAMES[p]}: body ${score(p)}" + if (bonus) ", žetony ${tokens(p)}" else ""
+    }
+
     companion object {
         const val GOAL = 10
         const val MAX_PLAYERS = 8

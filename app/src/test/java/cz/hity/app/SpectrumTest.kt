@@ -3,25 +3,29 @@ package cz.hity.app
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.log10
+import kotlin.math.sin
 import kotlin.random.Random
 
 class SpectrumTest {
-    /** Hudba: rytmus basů, šum ve vyšších pásmech. */
-    private fun fft(time: Float, bpm: Int, noise: Random) = ByteArray(1024).also { f ->
-        val beat = time % (60f / bpm)
-        for (i in 1..6) f[2 * i] = (110 * exp(-9 * beat)).toInt().toByte()
-        for (i in 7..300) f[2 * i] = (30 * noise.nextFloat() / (1 + i / 60f)).toInt().toByte()
+    /** Hudba: kopák, trvalý tón a šum ve výškách. [loud] je hlasitost telefonu. */
+    private fun pcm(time: Float, bpm: Int, noise: Random, loud: Float) = ByteArray(1024) { i ->
+        val t = time + i / 44100f
+        val beat = t % (60f / bpm)
+        val v = 80 * exp(-9 * beat) * sin(2 * PI.toFloat() * 60 * t) + 18 * sin(2 * PI.toFloat() * 440 * t) + 12 * (noise.nextFloat() - 0.5f)
+        (128 + v * loud).toInt().toByte()
     }
 
-    private fun play(fps: Int, seconds: Int, bpm: Int = 120, each: (Spectrum) -> Unit = {}): Spectrum {
+    private fun play(fps: Int, seconds: Int, bpm: Int = 120, loud: Float = 1f, each: (Spectrum) -> Unit = {}): Spectrum {
         val s = Spectrum()
         val noise = Random(3)
         var read = 0f
         for (i in 0 until fps * seconds) {
             val time = i / fps.toFloat()
-            if (time >= read) { s.hear(fft(time, bpm, noise), ByteArray(1024) { (128 + 40 * noise.nextFloat()).toInt().toByte() }, 0.025f); read += 0.025f }
+            if (time >= read) { s.hear(pcm(time, bpm, noise, loud), 44100, 0.025f); read += 0.025f }
             s.step(1f / fps, true)
             each(s)
         }
@@ -31,6 +35,7 @@ class SpectrumTest {
     @Test fun `udery odpovidaji rytmu`() {
         assertEquals(40f, play(60, 20).hits.toFloat(), 3f)
         assertEquals(30f, play(60, 20, 90).hits.toFloat(), 3f)
+        assertEquals(40f, play(60, 20, loud = 0.15f).hits.toFloat(), 3f) // ztlumený telefon
     }
 
     @Test fun `pocet snimku za sekundu nemeni vysledek`() {
@@ -47,7 +52,7 @@ class SpectrumTest {
 
     @Test fun `spicky jsou nad sloupci a basy tepou`() {
         var low = 1f; var high = 0f; var n = 0
-        play(60, 10) { s -> for (b in s.bands.indices) assertTrue(s.caps[b] >= s.bands[b] - 0.001f); if (n++ > 120) { low = minOf(low, s.bands[1]); high = maxOf(high, s.bands[1]) } }
+        play(60, 10) { s -> for (b in s.bands.indices) assertTrue(s.caps[b] >= s.bands[b] - 0.001f); if (n++ > 120) { low = minOf(low, s.bands[4]); high = maxOf(high, s.bands[4]) } }
         assertTrue("$low az $high", high > 0.8f && low < 0.3f)
     }
 
@@ -58,5 +63,20 @@ class SpectrumTest {
         assertTrue(!s.heard && jump < 0.02f && s.level > 0.1f)
         repeat(300) { s.step(1 / 60f, false) }
         assertTrue(s.bands.all { it < 0.01f } && s.level < 0.01f)
+    }
+
+    @Test fun `sila se dopocita z prumeru`() {
+        val noise = Random(7)
+        val real = List(400) { 0.02f + 0.3f * exp(-0.3f * (it % 23)) + 0.02f * noise.nextFloat() } // úder každých 23 kousků
+        for (quiet in listOf(1f, 0.003f)) { // na hlasitosti telefonu nezáleží
+            val l = Loudness(0.02f)
+            val off = ArrayList<Float>()
+            for (i in real.indices) {
+                val mean = (maxOf(0, i - Loudness.WINDOW + 1)..i).map { real[it] * real[it] * quiet * quiet }.average()
+                repeat(2) { l.measure((1000 * log10(mean)).toInt(), 0, 0.01f) }
+                if (i > 150 && real[i] > 0.1f) off += abs(l.now / quiet - real[i]) / real[i]
+            }
+            assertTrue("odchylka ${off.average()}, nejvíc ${off.max()}", off.average() < 0.15)
+        }
     }
 }

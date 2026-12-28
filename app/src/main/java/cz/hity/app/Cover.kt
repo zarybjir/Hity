@@ -15,6 +15,8 @@ import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -157,31 +159,33 @@ object Cover {
         val ctx = context.applicationContext
         hide(ctx)
         val root = FrameLayout(ctx).apply { isClickable = true }
-        val signs = List(if (facing) 2 else 1) { Sign(ctx, if (facing) it else null) }
-        val scores = if (facing) emptyList() else List(table.players) {
-            ctx.label("", 13f, CREAM, true).apply { gravity = Gravity.CENTER; maxLines = 1; setPadding(0, ctx.dp(5), 0, ctx.dp(5)) }
+        // Kdo je na tahu, body a žetony ukazuje stůl sám. Text se objeví, jen když je co vysvětlit, a zase zmizí.
+        val pill = ctx.label("", 14f, CREAM).apply {
+            gravity = Gravity.CENTER
+            setPadding(ctx.dp(12), ctx.dp(5), ctx.dp(12), ctx.dp(5))
+            background = ctx.glass(0xD8080C18.toInt())
+            visibility = View.GONE
+            val fade = Runnable { visibility = View.GONE }
+            doOnText { visibility = if (it.isEmpty()) View.GONE else View.VISIBLE; removeCallbacks(fade); postDelayed(fade, 8000) }
         }
+        note = pill
         lateinit var button: Button
         val center = LinearLayout(ctx).apply { gravity = Gravity.CENTER; clipChildren = false } // tlačítko dalšího tahu a uznání žetonů
         val guesses = mutableListOf<Pair<Table.Guess, CheckBox>>()
-        var short = false // víc hráčů se vejde jen s číslem
         fun play() = Player.play(ctx, table.song)
         fun end() { onEnd(); back(ctx, false) }
         fun fill() {
-            scores.forEachIndexed { i, s ->
-                val on = i == table.turn
-                s.text = (if (short) "" else "Hráč ") + "${i + 1}: ${table.score(i)}" + if (table.bonus) " ●${table.tokens(i)}" else ""
-                s.contentDescription = "Hráč ${i + 1}, kartičky: ${table.score(i)}" + if (table.bonus) ", žetony: ${table.tokens(i)}" else ""
-                s.setTextColor(if (on) INK else CREAM)
-                s.background = ctx.glass(if (on) YELLOW else 0xDC191C33.toInt())
-            }
-            signs.forEach { it.fill(table) }
-            signs.first { it.active(table) }.let { note = it.note; hint = it.note.text.toString() }
             button.visibility = if (table.phase == Table.Phase.PLACING) View.INVISIBLE else View.VISIBLE
             guesses.forEach { (g, chip) -> chip.isChecked = table.guessed(g); chip.visibility = if (table.phase == Table.Phase.SHOWN) View.VISIBLE else View.GONE }
-            button.text = if (table.phase == Table.Phase.OVER) "Ukončit hru" else if (facing) "Začít tah" else if (table.players == 1) "Další skladba" else "Na tahu bude\nhráč ${table.following + 1}"
+            button.text = if (table.phase == Table.Phase.OVER) "Ukončit hru" else if (table.players == 1) "Další skladba" else "Začít tah"
+            // Barva a značka patří tomu, kdo je na řadě, na konci vítězi.
+            val over = table.phase == Table.Phase.OVER
+            button.contentDescription = if (over) "Ukončit hru, " + (if (table.winners.size > 1) "remíza: " else "vyhrává ") + table.winners.joinToString { Mark.NAMES[it] } else if (table.players == 1) button.text else "Začít tah, na řadě je ${Mark.NAMES[table.following]}"
+            if (table.players > 1) button.setCompoundDrawables(null, Mark.Badge(if (over) table.winners else listOf(table.following), over, ctx.dp(if (over) (if (table.winners.size > 3) 16 else 22) else 26)), null, null)
             // Tlačítko je natočené k tomu, kdo je na řadě. Ten také uznává žetony soupeři.
-            center.rotation = if (facing && (if (table.phase == Table.Phase.OVER) table.turn else table.following) == 1) 180f else 0f
+            center.rotation = if (facing && (if (over) table.turn else table.following) == 1) 180f else 0f
+            pill.rotation = if (facing && table.turn == 1) 180f else 0f
+            root.contentDescription = table.describe()
         }
         // Skladba, která nehrála, se mění zdarma.
         fun price() = if (table.bonus && Player.heard) Table.PRICE else 0
@@ -206,6 +210,8 @@ object Cover {
                 play()
             }
         }
+        button.setPadding(ctx.dp(6), ctx.dp(5), ctx.dp(6), ctx.dp(5))
+        button.compoundDrawablePadding = ctx.dp(1)
         if (table.bonus) Table.Guess.entries.forEach { g ->
             guesses += g to ctx.chip(g.label, false, 0xE8141A2E.toInt()) { on -> if (on != table.guessed(g)) { table.guess(g); fill() } }
         }
@@ -238,9 +244,12 @@ object Cover {
                 names += { b.text = name() }
                 return b
             }
-            val lights = switch({ "Podle hudby: " + board.hearing }) { Beat.set(ctx, !Beat.allowed(ctx)); board.relight() }
+            val lights = switch({ "Podle hudby: " + board.hearing }) {
+                if (Beat.permitted(ctx)) { Beat.set(ctx, !Beat.allowed(ctx)); board.relight() }
+                else ctx.startActivity(Intent(ctx, MainActivity::class.java).putExtra(MainActivity.SOUND, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            }
             val prefs = ctx.getSharedPreferences("nastaveni", Context.MODE_PRIVATE)
-            val scenes = switch({ "Vizualizace: " + if (prefs.getBoolean(Glow.SCENES, true)) "zapnuto" else "vypnuto" }) { prefs.edit().putBoolean(Glow.SCENES, !prefs.getBoolean(Glow.SCENES, true)).apply() }
+            val scenes = switch({ "Vizualizace: " + if (prefs.getBoolean(Stage.SCENES, true)) "zapnuto" else "vypnuto" }) { prefs.edit().putBoolean(Stage.SCENES, !prefs.getBoolean(Stage.SCENES, true)).apply() }
             val part = switch({ if (Player.part(ctx)) "Hraje se úsek" else "Hraje se celá skladba" }) { Player.part(ctx, !Player.part(ctx)) }
             val turn = switch({ "Poloha: " + if (upright(ctx)) "na výšku" else "na šířku" }) {
                 prefs.edit().putBoolean("navysku", !upright(ctx)).apply()
@@ -248,7 +257,7 @@ object Cover {
                 p.screenOrientation = position(ctx, facing)
                 ctx.getSystemService(WindowManager::class.java).updateViewLayout(root, p)
             }
-            listOfNotNull(scenes, lights.takeIf { Beat.permitted(ctx) }, turn, part, ctx.button("Zobrazit přehrávač", 0, CREAM) { hide(ctx) }, ctx.button("Ukončit hru", 0, CREAM) { end() }).chunked(2).forEach { part ->
+            listOf(scenes, lights, turn, part, ctx.button("Zobrazit přehrávač", 0, CREAM) { hide(ctx) }, ctx.button("Ukončit hru", 0, CREAM) { end() }).chunked(2).forEach { part ->
                 val row = LinearLayout(ctx).apply { isBaselineAligned = false }
                 part.forEachIndexed { i, b -> b.textSize = 15f; row.addView(b, share(if (i == 0) 0 else ctx.dp(12)).apply { height = ctx.dp(64) }) }
                 list.addView(row, wide(ctx.dp(12)))
@@ -258,34 +267,17 @@ object Cover {
 
         fun place(w: Int, h: Int) {
             root.removeAllViews()
-            (signs.map { it.box } + scores).forEach { (it.parent as? ViewGroup)?.removeView(it) }
+            root.addView(board.stage, FULL, FULL)
             root.addView(board, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
             val wide = w > h && !facing
             val edge = ctx.dp(if (wide) 40 else 18)
             fun frame(width: Int, gravity: Int, top: Int = 0, bottom: Int = 0) = FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.WRAP_CONTENT, gravity)
                 .apply { leftMargin = edge; rightMargin = edge; topMargin = top; bottomMargin = bottom }
-            if (facing) {
-                root.addView(signs[0].box, frame(minOf(w - 2 * edge, ctx.dp(520)), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, bottom = ctx.dp(16)))
-                root.addView(signs[1].box.apply { rotation = 180f }, frame(minOf(w - 2 * edge, ctx.dp(520)), Gravity.TOP or Gravity.CENTER_HORIZONTAL, top = ctx.dp(16)))
-            } else {
-                val head = column(ctx)
-                short = scores.size > if (wide) 4 else if (table.bonus) 3 else 8
-                fill()
-                scores.chunked(if (wide && !short) 2 else 4).forEach { part ->
-                    val row = LinearLayout(ctx)
-                    part.forEachIndexed { i, s -> row.addView(s, share(if (i == 0) 0 else ctx.dp(6))) }
-                    if (wide && scores.size > 1) repeat((if (short) 4 else 2) - part.size) { row.addView(View(ctx), share(ctx.dp(6))) }
-                    head.addView(row, wide(ctx.dp(6)))
-                }
-                // Na šířku je odpověď vpravo pod tlačítky, aby nezasahovala do osy.
-                if (wide) root.addView(signs[0].box, frame(w * 3 / 10, Gravity.TOP or Gravity.END, top = ctx.dp(84)))
-                else head.addView(signs[0].box, wide(ctx.dp(8)))
-                root.addView(head, if (wide) frame(w * 3 / 10, Gravity.TOP or Gravity.START, top = ctx.dp(14)) else frame(FrameLayout.LayoutParams.MATCH_PARENT, Gravity.TOP, top = ctx.dp(34)))
-            }
+            (pill.parent as? ViewGroup)?.removeView(pill)
             // Ovládání je po stranách, střed patří kartičce.
             val round = ctx.dp(64)
             // Na výšku je pod tlačítkem Pustit místo pro koš.
-            val level = if (wide) ctx.dp(16) else board.middle.toInt() - if (facing) round / 2 else ctx.dp(56)
+            val level = if (wide) ctx.dp(28) else board.middle.toInt() - if (facing) round / 2 else ctx.dp(56)
             root.addView(start, frame(round, Gravity.TOP or if (wide) Gravity.END else Gravity.START).apply { height = round; topMargin = level; if (wide) rightMargin = edge + round + ctx.dp(16) })
             root.addView(pause, frame(round, Gravity.TOP or Gravity.END).apply { height = round; topMargin = level })
             // Uznání žetonů je vedle tlačítka, když je místo, jinak nad ním.
@@ -303,10 +295,20 @@ object Cover {
             if (flat) guesses.lastOrNull()?.let { center.addView(it.second, chipSize(0)) }
             val width = if (flat) FrameLayout.LayoutParams.WRAP_CONTENT else maxOf(next, minOf(ctx.dp(236), w - 2 * (edge + round + ctx.dp(8))))
             val tall = ctx.dp(132)
-            root.addView(center, FrameLayout.LayoutParams(width, tall, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = board.middle.toInt() - tall / 2 })
+            root.addView(center, FrameLayout.LayoutParams(width, tall, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = maxOf(ctx.dp(30), board.middle.toInt() - tall / 2) })
+            // Sdělení nesmí zakrýt kartičky: na šířku je pod tlačítky, na výšku nad skrytou kartičkou, proti sobě pod ní.
+            pill.textSize = if (wide) 13f else 14f
+            pill.maxWidth = if (wide) (w - board.card.toInt()) / 2 - edge - ctx.dp(16) else minOf(w - 2 * edge - ctx.dp(20), ctx.dp(if (facing) 560 else 440))
+            val wrap = FrameLayout.LayoutParams.WRAP_CONTENT
+            root.addView(pill, FrameLayout.LayoutParams(wrap, wrap, (if (wide || facing) Gravity.TOP else Gravity.BOTTOM) or if (wide) Gravity.END else Gravity.CENTER_HORIZONTAL).apply {
+                rightMargin = if (wide) edge else 0
+                topMargin = if (wide) ctx.dp(96) else if (facing) board.middle.toInt() + board.card.toInt() / 2 + ctx.dp(6) else 0
+                if (!wide && !facing) bottomMargin = h - board.middle.toInt() + maxOf(board.card.toInt() / 2, ctx.dp(66)) + ctx.dp(12)
+            })
             root.addView(menu, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
         fill()
+        say(if (table.players == 1) START else "Hráče značí barva a značka na okraji stolu. $START")
         root.addView(board)
         onResize(root, ::place)
         attach(ctx, root, position(ctx, facing))
@@ -320,39 +322,13 @@ object Cover {
         background = LayerDrawable(arrayOf(circle, getDrawable(if (pause) R.drawable.pause else R.drawable.play)))
     }
 
-    /** Stav a odpověď pro jednoho hráče, bez [player] vždy pro hráče na tahu. */
-    private class Sign(ctx: Context, private val player: Int?) {
-        val title = ctx.label("", 21f, YELLOW, true).apply { gravity = Gravity.CENTER; maxLines = 1 }
-        val note = ctx.label("", 14f, CREAM).apply { gravity = Gravity.CENTER; minLines = 2; maxLines = 3 }
-        val box = column(ctx).apply {
-            addView(title, wide(0)); addView(note, wide(0))
-            // Tmavší sklo, aby byl text čitelný i přes vizualizaci.
-            setPadding(ctx.dp(8), ctx.dp(2), ctx.dp(8), ctx.dp(4))
-            background = ctx.glass(0xC0080C18.toInt())
-        }
+    private const val START = "Svítící dílky jsou body. Kartička se přetáhne do osy, nejstarší rok je vlevo nahoře."
 
-        fun active(t: Table) = player == null || player == t.turn
-
-        fun fill(t: Table) {
-            val name = player?.let { "Hráč ${it + 1} (${t.score(it)}${if (t.bonus) " ●${t.tokens(it)}" else ""}): " } ?: ""
-            val song = t.song
-            val answer = "${song.year}, ${song.artist}: ${song.title}"
-            title.setTextColor(if (active(t) && t.phase == Table.Phase.SHOWN && !t.correct) 0xFFFF9A9A.toInt() else YELLOW)
-            title.text = name + when {
-                t.phase == Table.Phase.OVER && player != null -> if (t.winners.size > 1) "remíza" else if (player in t.winners) "výhra" else "prohra"
-                t.phase == Table.Phase.OVER -> t.winners.let { w -> if (w.size == 1) "Vyhrává hráč ${w[0] + 1}" else "Remíza hráčů " + w.joinToString(", ") { "${it + 1}" } }
-                t.phase == Table.Phase.PLACING -> if (player == null) "Na tahu je hráč ${t.turn + 1}" else if (active(t)) "na tahu" else "čeká"
-                !active(t) -> "další tah"
-                t.correct -> if (player == null) "Správně" else "správně"
-                else -> if (player == null) "Špatné místo" else "špatné místo"
-            }
-            note.text = when {
-                t.phase == Table.Phase.PLACING -> if (active(t) && t.first && t.bonus) "Interpret a název se říkají nahlas, než se kartička přetáhne na místo. Nejstarší rok je vlevo nahoře." else if (active(t) && t.first) "Kartička se umístí přetažením. Nejstarší rok je vlevo nahoře, nejnovější vpravo dole." else ""
-                t.correct || !active(t) -> answer
-                else -> "$answer. Kartička se odkládá."
-            }
-        }
-    }
+    private fun TextView.doOnText(action: (CharSequence) -> Unit) = addTextChangedListener(object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
+        override fun afterTextChanged(s: Editable) = action(s)
+    })
 
     private fun upright(ctx: Context) = ctx.getSharedPreferences("nastaveni", Context.MODE_PRIVATE).getBoolean("navysku", false)
 
