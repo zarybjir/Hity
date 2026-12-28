@@ -9,7 +9,8 @@ V telefonu otevřít Releases, stáhnout `hity.apk` a nainstalovat. V aplikaci p
 
 - **Hrát bez kartiček:** aplikace pustí náhodnou skladbu, hráči napíšou tip na papírek. Odpověď se zobrazí po otočení telefonu displejem dolů, nebo po 3 sekundách hraní (volba v aplikaci), případně tlačítkem.
 - **Hrát na obrazovce:** 1 až 8 hráčů se střídá u jednoho telefonu nebo tabletu. Každý má svou časovou osu a skrytou kartičku do ní vkládá přetažením, po umístění se otočí. Vyhrává první osa s deseti kartičkami. Na tabletu mohou dva hráči sedět proti sobě. Hra je na šířku, na výšku ji přepne nabídka pod tlačítkem Pauza. Vizualizace podle žánru může reagovat na hudbu, Android k tomu vyžaduje oprávnění k mikrofonu.
-- **Nastavení:** výběr českých a světových skladeb, dekád, žánru a nálady (například Letní party). Bez výběru se hraje všechno.
+- **Přeskočit skladbu:** při hře na obrazovce přetáhnout skrytou kartičku na koš na straně.
+- **Nastavení:** celá skladba, nebo úsek 45 s, obvykle s refrénem. Výběr českých a světových skladeb, dekád, žánru a nálady (například Letní party). Bez výběru se hraje všechno.
 - **Načíst kartičku:** pustí skladbu podle QR kódu.
 
 Skladby hraje YouTube Music, když v telefonu není, tak YouTube, a nakonec Spotify. Bez reklam s předplatným Premium.
@@ -17,7 +18,7 @@ Skladby hraje YouTube Music, když v telefonu není, tak YouTube, a nakonec Spot
 Hlasitost skladeb vyrovnává YouTube Music: Nastavení, Přehrávání, Consistent volume (název se může lišit).
 
 ## Vlastní skladby
-Přidat řádek do `app/src/main/assets/skladby.csv`. Sloupec `youtube` je část odkazu na video za `v=`. Sloupec `spotify` je část odkazu na skladbu za `/track/` a může zůstat prázdný, Spotify ji pak vyhledá podle názvu. Sloupec `puvod` je `CZ`, nebo `SVET`. Sloupec `styly` obsahuje jeden nebo více štítků oddělených čárkou: `leto`, `tanec`, `pop`, `rock`, `plouzaky`, `folk`, `rap`, `film`. Sloupec `cislo` je pořadí na kartičce, nová skladba dostane další volné. Potom `python3 karticky/vytvor.py`.
+Přidat řádek do `app/src/main/assets/skladby.csv`. Sloupec `youtube` je část odkazu na video za `v=`. Sloupec `spotify` je část odkazu na skladbu za `/track/` a může zůstat prázdný, Spotify ji pak vyhledá podle názvu. Sloupec `puvod` je `CZ`, nebo `SVET`. Sloupec `styly` obsahuje jeden nebo více štítků oddělených čárkou: `leto`, `tanec`, `pop`, `rock`, `plouzaky`, `folk`, `rap`, `film`. Sloupec `cislo` je pořadí na kartičce, nová skladba dostane další volné. Sloupec `refren` je sekunda, od které hraje úsek. Potom `python3 karticky/vytvor.py`.
 
 ## Podpis
 Aby se nové verze instalovaly přes staré, patří do Settings, Secrets and variables, Actions secrets `HITY_KEYSTORE_B64` a `HITY_KEYSTORE_PASSWORD`. Bez nich vzniká zkušební APK a aktualizace vyžaduje odinstalování.

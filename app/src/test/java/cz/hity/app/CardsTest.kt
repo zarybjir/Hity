@@ -30,7 +30,8 @@ class CardsTest {
     }
 
     @Test fun parsesAllColumns() {
-        val songs = Cards.parse("rok;interpret;nazev;youtube;spotify;puvod;styly;cislo\n1994;Lucie;Amerika;$video;$track;CZ;rock;1\n1975;ABBA;SOS;$video;;SVET;pop,tanec;2\n")
+        val songs = Cards.parse("rok;interpret;nazev;youtube;spotify;puvod;styly;cislo;refren\n1994;Lucie;Amerika;$video;$track;CZ;rock;1;62\n1975;ABBA;SOS;$video;;SVET;pop,tanec;2;0\n")
+        assertEquals(listOf(62, 0), songs.map { it.hook })
         assertEquals(listOf(track, ""), songs.map { it.spotify })
         assertEquals(listOf(Origin.CZ, Origin.WORLD), songs.map { it.origin })
         assertEquals(setOf(Style.POP, Style.DANCE), songs[1].styles)
@@ -39,7 +40,7 @@ class CardsTest {
     @Test fun songListIsValid() {
         val csv = File("src/main/assets/skladby.csv").readText()
         val songs = Cards.parse(csv)
-        val numbers = csv.trim().lines().drop(1).map { it.substringAfterLast(';').toInt() }
+        val numbers = csv.trim().lines().drop(1).map { it.split(';')[7].toInt() }
         assertEquals((1..songs.size).toSet(), numbers.toSet())
         assertTrue(songs.isNotEmpty())
         assertEquals(songs.size, songs.map { it.youtube }.toSet().size)

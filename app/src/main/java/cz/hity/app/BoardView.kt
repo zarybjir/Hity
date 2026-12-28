@@ -29,7 +29,7 @@ import kotlin.random.Random
  * Vše se počítá z pohledu hráče dole, druhé místo je jen otočené o 180 stupňů kolem středu.
  */
 @SuppressLint("ViewConstructor")
-class BoardView(context: Context, private val table: Table, private val facing: Boolean, private val onPlaced: () -> Unit) : View(context) {
+class BoardView(context: Context, private val table: Table, private val facing: Boolean, private val onSkip: () -> Boolean, private val onPlaced: () -> Unit) : View(context) {
     /** Kartička na pružině: tlačí ji k cíli a při pohybu se mírně naklání. */
     private class Tile(val song: Song, var x: Float, var y: Float) {
         var toX = x; var toY = y; var vx = 0f; var vy = 0f
@@ -72,6 +72,9 @@ class BoardView(context: Context, private val table: Table, private val facing: 
     private val beat = Beat(context.applicationContext)
     private val glow = Glow(context)
 
+    /** Stav čtení zvuku pro nabídku. */
+    val hearing get() = beat.state
+
     /** Střed stolu a velikost skryté kartičky, podle nich se rozmístí ovládání. */
     var middle = 0f
         private set
@@ -81,6 +84,12 @@ class BoardView(context: Context, private val table: Table, private val facing: 
     private var zoneBottom = 0f
     private var side = 0f
     private var reach = 0f
+    private var binX = 0f
+    private var binY = 0f
+    private var binSize = 0f
+    private var over = false // kartička je nad košem
+    private var lift = 0f // zvětšení koše při tažení
+    private var thrown: Tile? = null
     private val space = RectF()
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -104,6 +113,10 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         zoneTop = middle + card / 2 + 18 * dp
         zoneBottom = h - (if (facing) 92 else if (wide) 22 else 40) * dp
         side = (if (wide) 40 else 18) * dp
+        // Koš je vždy po levé ruce hráče na tahu.
+        binSize = 27 * dp
+        binX = if (facing) side + 64 * dp + 20 * dp + binSize else side + binSize + 5 * dp
+        binY = if (wide) zoneTop - 18 * dp - binSize else if (facing) middle else middle + 40 * dp
         glow.size(w.toFloat(), h.toFloat())
         seats.forEach { it.tall = 0f }
         reach = if (wide || facing) card * 1.15f else w * 0.5f
@@ -196,7 +209,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> if (abs(x - t.x) < card * 0.65f && abs(y - t.y) < card * 0.65f) { dragging = true; move(t, x, y) }
             MotionEvent.ACTION_MOVE -> if (dragging) move(t, x, y)
-            MotionEvent.ACTION_UP -> if (dragging) { move(t, x, y); dragging = false; if (open > 0.5f) drop(t) else home(t) }
+            MotionEvent.ACTION_UP -> if (dragging) { move(t, x, y); dragging = false; if (over) toss(t) else if (open > 0.5f) drop(t) else home(t) }
             MotionEvent.ACTION_CANCEL -> if (dragging) { dragging = false; home(t) }
         }
         return true
@@ -206,10 +219,26 @@ class BoardView(context: Context, private val table: Table, private val facing: 
     private fun move(t: Tile, x: Float, y: Float) {
         t.toX = x
         t.toY = y - card * 0.25f
-        approach(t)
+        val was = over
+        over = min(hypot(x - binX, y - binY), hypot(t.toX - binX, t.toY - binY)) < binSize * 1.5f
+        if (over) {
+            if (!was) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            gapRow = -1; open = 0f; t.toX = binX; t.toY = binY - binSize * 1.5f; t.toScale = 0.34f
+            aim(seat)
+        } else approach(t)
+    }
+
+    /** Přeskočí skladbu, která nejde pustit. */
+    private fun toss(t: Tile) {
+        over = false
+        if (!onSkip()) return home(t)
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        thrown = t.apply { toScale = 0f; toX = binX; toY = binY }
+        refresh()
     }
 
     private fun home(t: Tile) {
+        over = false
         t.toX = width / 2f; t.toY = middle; t.toScale = 1f
         gapRow = -1
         open = 0f
@@ -246,7 +275,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         val dt = ((now - frame) / 1000f).coerceIn(0f, 0.05f)
         frame = now
         // Krátké kroky, aby pružina zůstala stabilní i při pomalém vykreslování.
-        repeat(4) { seats.forEach { s -> s.rows.forEach { r -> r.forEach { it.step(dt / 4, 190f) } } }; blind?.step(dt / 4, if (dragging) 900f else 160f) }
+        repeat(4) { seats.forEach { s -> s.rows.forEach { r -> r.forEach { it.step(dt / 4, 190f) } } }; blind?.step(dt / 4, if (dragging) 900f else 160f); thrown?.step(dt / 4, 260f) }
         // Vizualizace končí u hrany palety: ve dvou proti sobě je v pásu mezi paletami, jinak nad paletou.
         for (s in seats) { val to = s.rows.size * s.size / 2 + card * 0.06f; s.tall = if (s.tall == 0f) to else s.tall + (to - s.tall) * min(1f, dt * 8) }
         val center = (zoneTop + zoneBottom) / 2
@@ -284,6 +313,10 @@ class BoardView(context: Context, private val table: Table, private val facing: 
                     }
                 }
             }
+        }
+        if (blind != null || thrown != null) turned(canvas, seat) {
+            bin(canvas, dt)
+            thrown?.let { t -> if (t.scale < 0.04f) thrown = null else at(canvas, t) { back(canvas, card) } }
         }
         blind?.let { t -> turned(canvas, seat) { at(canvas, t) { halo(canvas, card, glow.halo, 0.45f + 0.55f * level); back(canvas, card) } } }
 
@@ -343,6 +376,30 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         stroke.color = Color.BLACK; stroke.shader = EDGE; stroke.alpha = if (active) 255 else 170; stroke.strokeWidth = card * 0.016f
         canvas.drawRoundRect(box, c, c, stroke)
         stroke.shader = null; stroke.alpha = 255
+    }
+
+    /** Koš na skladbu, která nejde pustit. Při tažení kartičky se zvětší. */
+    private fun bin(canvas: Canvas, dt: Float) {
+        lift += ((if (over) 1f else if (dragging) 0.45f else 0f) - lift) * min(1f, dt * 12)
+        val r = binSize * (1 + 0.32f * lift)
+        canvas.save()
+        canvas.translate(binX, binY)
+        fill.color = 0x30000000
+        canvas.drawCircle(0f, r * 0.1f, r * 1.05f, fill)
+        fill.color = if (over) 0xE0B3323A.toInt() else 0xB8141A2E.toInt()
+        canvas.drawCircle(0f, 0f, r, fill)
+        stroke.color = 0x80E4FFFA.toInt(); stroke.strokeWidth = r * 0.04f
+        canvas.drawCircle(0f, 0f, r, stroke)
+        val u = r / 27
+        stroke.color = CREAM; stroke.strokeWidth = 2.4f * u; stroke.strokeCap = Paint.Cap.ROUND
+        canvas.drawLine(-7 * u, -4 * u, -5.5f * u, 12 * u, stroke); canvas.drawLine(7 * u, -4 * u, 5.5f * u, 12 * u, stroke)
+        canvas.drawLine(-5.5f * u, 12 * u, 5.5f * u, 12 * u, stroke)
+        canvas.drawLine(-2.2f * u, 0f, -1.8f * u, 7.5f * u, stroke); canvas.drawLine(2.2f * u, 0f, 1.8f * u, 7.5f * u, stroke)
+        // Víko se nad kartičkou otevře.
+        canvas.translate(-9 * u, -8 * u); canvas.rotate(if (over) -28 * lift else 0f)
+        canvas.drawLine(0f, 0f, 18 * u, 0f, stroke); canvas.drawLine(6.5f * u, -3.4f * u, 11.5f * u, -3.4f * u, stroke)
+        stroke.strokeCap = Paint.Cap.BUTT
+        canvas.restore()
     }
 
     private fun gap(canvas: Canvas, s: Seat) {

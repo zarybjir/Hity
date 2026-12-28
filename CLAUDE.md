@@ -16,6 +16,8 @@
 - Odkaz nemusí skladbu spustit. Po 6 s ticha se zkusí vyhledání (YouTube Music, Spotify). Na telefonu zatím neověřeno.
 - Po konci skladby může přehrávač sám pokračovat jinou. Aplikace to nepozná.
 - ID videí: název a kanál ověřuje `https://www.youtube.com/oembed?format=json&url=…`. Přednost mají kanály „- Topic“ (studiové nahrávky od vydavatele). Stránky videí YouTube po pár dotazech blokuje.
+- Sloupec `refren`: 414 časů je z LRCLIB (první opakovaná sloka textu s časy, minus 3 s), 96 je odhad kolem dvou pětin délky, nebo 60 s. Časy platí pro studiovou nahrávku, video s delším úvodem se může lišit. Odkaz `&t=` umí YouTube a YouTube Music, Spotify hraje od začátku.
+- Zvuk čte `Visualizer(0)` v `Glow.kt` (Beat), vyhlazení je v `Spectrum.kt`. Bez oprávnění k mikrofonu se vizualizace jen klidně vlní.
 - Barvy a oblouky kartiček jsou v `vytvor.py` i `BoardView.kt`, měnit obojí.
 
 # Nejisté roky
@@ -30,7 +32,7 @@ Roky byly 2026-12-28 ověřené vyhledáváním (Discogs, Supraphonline, Wikiped
 - Filmové a seriálové písně mají rok premiéry (Lásko má, já stůňu; Když máš v chalupě orchestrion; Severní vítr).
 
 # Stav a další krok (2026-12-28)
-- Vydaná je v3. Trvalý podpis je od v2, jen přes v1 aktualizovat nejde.
-- Hotové: 300 českých a 210 světových skladeb, dvě sady černých kartiček s odkazem na YouTube, hra bez kartiček (odhalení otočením nebo po 3 s), výběr podle původu, dekád a žánru, hra na obrazovce pro 1 až 8 hráčů (`Table.kt` pravidla, `BoardView.kt` stůl a přetahování, `Glow.kt` světla a sklo, `Mood.kt` vzhledy stolu a motivy podle žánru, `Scene.kt` kreslení motivů). Nic se zatím netisklo.
-1. Na telefonu ověřit: zda se skladba v YouTube Music spustí sama, zakrytí, odhalení otočením a po 3 s, další skladbu, výběr v nastavení, přetahování kartiček, zda světla reagují na skutečnou hudbu, plynulost na tabletu, vyrovnání hlasitosti, čtečku na vytištěném archu.
+- Vydaná je v4. Trvalý podpis je od v2, jen přes v1 aktualizovat nejde.
+- Hotové: 300 českých a 210 světových skladeb, dvě sady černých kartiček s odkazem na YouTube, hra bez kartiček (odhalení otočením nebo po 3 s), výběr podle původu, dekád a žánru, hra na obrazovce pro 1 až 8 hráčů (`Table.kt` pravidla, `BoardView.kt` stůl a přetahování, `Glow.kt` světla a sklo, `Spectrum.kt` analyzér zvuku, `Mood.kt` vzhledy stolu a motivy podle žánru, `Scene.kt` kreslení motivů). Nic se zatím netisklo.
+1. Na telefonu ověřit: zda se skladba v YouTube Music spustí sama, zakrytí, odhalení otočením a po 3 s, další skladbu, výběr v nastavení, přetahování kartiček, zda vizualizace reagují na skutečnou hudbu, zda úsek začne od refrénu, koš, plynulost na tabletu, vyrovnání hlasitosti, čtečku na vytištěném archu.
 2. Vytisknout všechny archy.

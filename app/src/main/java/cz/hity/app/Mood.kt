@@ -44,7 +44,7 @@ enum class Motif(vararg val looks: Look) {
     BAUHAUS(Look.PRIMARY, Look.RETRO), MONDRIAN(Look.PRIMARY), MEMPHIS(Look.PASTEL, Look.MINT), KALEIDOSCOPE(Look.SEA, Look.RETRO_DARK), FIELDS(Look.CRIMSON, Look.NIGHT),
     MARBLE(Look.SEA, Look.PASTEL), BLOTS(Look.INK, Look.MINT), OP_ART(Look.INK, Look.INK_DARK), FACETS(Look.CRIMSON, Look.CONCRETE), RIDGES(Look.INK_DARK, Look.SEPIA),
     TRUCHET(Look.CONCRETE, Look.RETRO), TUNNEL(Look.RETRO, Look.DUSK), SUPREMA(Look.PRIMARY, Look.INK), EMBROIDERY(Look.CLAY, Look.PRIMARY), BRUSH(Look.INK, Look.CLAY),
-    DECO(Look.DECO, Look.GOLD), SPIROGRAPH(Look.GOLD, Look.SEPIA), CUTOUTS(Look.SEA, Look.PRIMARY), SUNBURST(Look.RETRO, Look.SEA), LAVA(Look.RETRO_DARK, Look.DUSK), RAINBOW(Look.RETRO, Look.RETRO_DARK),
+    DECO(Look.DECO, Look.GOLD), SPIROGRAPH(Look.GOLD, Look.SEPIA), CUTOUTS(Look.SEA, Look.PRIMARY), SUNBURST(Look.RETRO, Look.SEA), LAVA(Look.RETRO_DARK, Look.DUSK), MILK(Look.NIGHT, Look.INK_DARK, Look.DUSK), SCOPE(Look.FOREST, Look.CRIMSON, Look.RETRO_DARK), RAINBOW(Look.RETRO, Look.RETRO_DARK),
     // Podle námětu
     SUN(Look.DUSK), GARLAND(Look.NIGHT), CONFETTI(Look.MINT), FIREWORKS(Look.NIGHT), FLOWERS(Look.PASTEL, Look.RETRO),
     RING(Look.NEON, Look.NEON_COLD), MIRROR_BALL(Look.GOLD), LASERS(Look.NEON_COLD), FLOOR(Look.NEON), SPECTRUM(Look.CONCRETE, Look.DUSK),
@@ -59,14 +59,14 @@ enum class Motif(vararg val looks: Look) {
 
 /** Nálada stolu podle žánru: tempo bez čtení zvuku a motivy, které se střídají. */
 enum class Mood(val style: Style?, val bpm: Int, vararg val motifs: Motif) {
-    RAP(Style.RAP, 92, Motif.TRUCHET, Motif.CITY, Motif.TUNNEL, Motif.SPEAKERS, Motif.SUPREMA, Motif.SQUARE_WAVE, Motif.BLOCKS, Motif.SCRATCH),
+    RAP(Style.RAP, 92, Motif.TRUCHET, Motif.SCOPE, Motif.SPECTRUM, Motif.CITY, Motif.TUNNEL, Motif.SPEAKERS, Motif.SUPREMA, Motif.SQUARE_WAVE, Motif.BLOCKS, Motif.SCRATCH),
     FILM(Style.FILM, 88, Motif.DECO, Motif.COUNTDOWN, Motif.SPIROGRAPH, Motif.CURTAIN, Motif.RIDGES, Motif.PROJECTOR, Motif.FILM_STRIP, Motif.WARP),
-    SLOW(Style.SLOW, 70, Motif.MARBLE, Motif.MOON, Motif.FIELDS, Motif.RIPPLES, Motif.BLOTS, Motif.RIBBONS, Motif.PETALS, Motif.AURORA),
+    SLOW(Style.SLOW, 70, Motif.MARBLE, Motif.MILK, Motif.MOON, Motif.FIELDS, Motif.RIPPLES, Motif.BLOTS, Motif.RIBBONS, Motif.PETALS, Motif.AURORA),
     FOLK(Style.FOLK, 98, Motif.EMBROIDERY, Motif.HILLS, Motif.BRUSH, Motif.STRINGS, Motif.TREE_RINGS, Motif.LEAVES, Motif.MEADOW, Motif.CUTOUTS),
-    ROCK(Style.ROCK, 124, Motif.OP_ART, Motif.FLAMES, Motif.FACETS, Motif.LIGHTNING, Motif.SHARDS, Motif.RIDGES, Motif.METERS, Motif.STROBE),
-    DANCE(Style.DANCE, 126, Motif.LAVA, Motif.RING, Motif.KALEIDOSCOPE, Motif.MIRROR_BALL, Motif.RAINBOW, Motif.FLOOR, Motif.SPECTRUM, Motif.LASERS),
+    ROCK(Style.ROCK, 124, Motif.OP_ART, Motif.SCOPE, Motif.SPECTRUM, Motif.FLAMES, Motif.FACETS, Motif.LIGHTNING, Motif.SHARDS, Motif.RIDGES, Motif.METERS, Motif.STROBE),
+    DANCE(Style.DANCE, 126, Motif.LAVA, Motif.MILK, Motif.SCOPE, Motif.RING, Motif.KALEIDOSCOPE, Motif.MIRROR_BALL, Motif.RAINBOW, Motif.FLOOR, Motif.SPECTRUM, Motif.LASERS),
     SUMMER(Style.SUMMER, 116, Motif.SUNBURST, Motif.GARLAND, Motif.CUTOUTS, Motif.CONFETTI, Motif.RAINBOW, Motif.FIREWORKS, Motif.FLOWERS, Motif.SUN),
-    POP(Style.POP, 108, Motif.BAUHAUS, Motif.BUBBLES, Motif.MONDRIAN, Motif.VINYL, Motif.MEMPHIS, Motif.HALFTONE, Motif.STRIPES, Motif.HEARTS),
+    POP(Style.POP, 108, Motif.BAUHAUS, Motif.MILK, Motif.BUBBLES, Motif.MONDRIAN, Motif.VINYL, Motif.MEMPHIS, Motif.HALFTONE, Motif.STRIPES, Motif.HEARTS),
     CALM(null, 60, Motif.CALM);
 
     companion object {

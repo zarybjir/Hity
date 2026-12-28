@@ -161,12 +161,13 @@ object Cover {
             ctx.label("", 13f, CREAM, true).apply { gravity = Gravity.CENTER; setPadding(0, ctx.dp(5), 0, ctx.dp(5)) }
         }
         lateinit var button: Button
+        var short = false // na šířku se víc hráčů vejde jen s číslem
         fun play() = Player.play(ctx, table.song)
         fun end() { onEnd(); back(ctx, false) }
         fun fill() {
             scores.forEachIndexed { i, s ->
                 val on = i == table.turn
-                s.text = "Hráč ${i + 1}: ${table.score(i)}"
+                s.text = (if (short) "" else "Hráč ") + "${i + 1}: ${table.score(i)}"
                 s.setTextColor(if (on) INK else CREAM)
                 s.background = ctx.glass(if (on) YELLOW else 0xDC191C33.toInt())
             }
@@ -177,7 +178,12 @@ object Cover {
             // Tlačítko je natočené k tomu, kdo je na řadě.
             button.rotation = if (facing && (if (table.phase == Table.Phase.OVER) table.turn else table.following) == 1) 180f else 0f
         }
-        val board = BoardView(ctx, table, facing) {
+        val skip = {
+            table.skip().also { ok ->
+                if (ok) { fill(); onTurn(table.song); play() } else say("V balíčku už není žádná další skladba.")
+            }
+        }
+        val board = BoardView(ctx, table, facing, skip) {
             fill()
             // Klepnutí hned po puštění kartičky by přeskočilo odpověď.
             button.isEnabled = false
@@ -193,9 +199,11 @@ object Cover {
             }
         }
         lateinit var menu: FrameLayout
+        val names = mutableListOf<() -> Unit>()
         fun resume() { menu.visibility = View.GONE; Player.resume(ctx) }
-        val start = ctx.round(false, "Pustit od začátku") { play() }
+        val start = ctx.round(false, "Pustit znovu") { play() }
         val pause = ctx.round(true, "Pauza a nabídka") {
+            names.forEach { it() } // stav zvuku je potřeba zjistit ještě před pauzou
             Player.stop(ctx)
             menu.getChildAt(0).rotation = if (facing && table.turn == 1) 180f else 0f
             menu.visibility = View.VISIBLE
@@ -209,18 +217,20 @@ object Cover {
             fun switch(name: () -> String, action: () -> Unit): Button {
                 lateinit var b: Button
                 b = ctx.button(name(), 0, CREAM) { action(); b.text = name() }
+                names += { b.text = name() }
                 return b
             }
-            val lights = switch({ "Světla podle hudby: " + if (Beat.allowed(ctx)) "zapnuto" else "vypnuto" }) { Beat.set(ctx, !Beat.allowed(ctx)); board.relight() }
+            val lights = switch({ "Podle hudby: " + board.hearing }) { Beat.set(ctx, !Beat.allowed(ctx)); board.relight() }
             val prefs = ctx.getSharedPreferences("nastaveni", Context.MODE_PRIVATE)
             val scenes = switch({ "Vizualizace: " + if (prefs.getBoolean(Glow.SCENES, true)) "zapnuto" else "vypnuto" }) { prefs.edit().putBoolean(Glow.SCENES, !prefs.getBoolean(Glow.SCENES, true)).apply() }
+            val part = switch({ if (Player.part(ctx)) "Hraje se úsek" else "Hraje se celá skladba" }) { Player.part(ctx, !Player.part(ctx)) }
             val turn = switch({ "Poloha: " + if (upright(ctx)) "na výšku" else "na šířku" }) {
                 prefs.edit().putBoolean("navysku", !upright(ctx)).apply()
                 val p = root.layoutParams as WindowManager.LayoutParams
                 p.screenOrientation = position(ctx, facing)
                 ctx.getSystemService(WindowManager::class.java).updateViewLayout(root, p)
             }
-            listOfNotNull(scenes, lights.takeIf { Beat.permitted(ctx) }, turn, ctx.button("Zobrazit přehrávač", 0, CREAM) { hide(ctx) }, ctx.button("Ukončit hru", 0, CREAM) { end() }).chunked(2).forEach { part ->
+            listOfNotNull(scenes, lights.takeIf { Beat.permitted(ctx) }, turn, part, ctx.button("Zobrazit přehrávač", 0, CREAM) { hide(ctx) }, ctx.button("Ukončit hru", 0, CREAM) { end() }).chunked(2).forEach { part ->
                 val row = LinearLayout(ctx).apply { isBaselineAligned = false }
                 part.forEachIndexed { i, b -> b.textSize = 15f; row.addView(b, share(if (i == 0) 0 else ctx.dp(12)).apply { height = ctx.dp(64) }) }
                 list.addView(row, wide(ctx.dp(12)))
@@ -241,10 +251,12 @@ object Cover {
                 root.addView(signs[1].box.apply { rotation = 180f }, frame(minOf(w - 2 * edge, ctx.dp(520)), Gravity.TOP or Gravity.CENTER_HORIZONTAL, top = ctx.dp(16)))
             } else {
                 val head = column(ctx)
-                scores.chunked(if (wide) 2 else 4).forEach { part ->
+                short = wide && scores.size > 4
+                fill()
+                scores.chunked(if (wide && !short) 2 else 4).forEach { part ->
                     val row = LinearLayout(ctx)
                     part.forEachIndexed { i, s -> row.addView(s, share(if (i == 0) 0 else ctx.dp(6))) }
-                    if (wide && part.size == 1 && scores.size > 1) row.addView(View(ctx), share(ctx.dp(6)))
+                    if (wide && scores.size > 1) repeat((if (short) 4 else 2) - part.size) { row.addView(View(ctx), share(ctx.dp(6))) }
                     head.addView(row, wide(ctx.dp(6)))
                 }
                 // Na šířku je odpověď vpravo pod tlačítky, aby nezasahovala do osy.
@@ -254,7 +266,8 @@ object Cover {
             }
             // Ovládání je po stranách, střed patří kartičce.
             val round = ctx.dp(64)
-            val level = if (wide) ctx.dp(16) else board.middle.toInt() - round / 2
+            // Na výšku je pod tlačítkem Pustit místo pro koš.
+            val level = if (wide) ctx.dp(16) else board.middle.toInt() - if (facing) round / 2 else ctx.dp(56)
             root.addView(start, frame(round, Gravity.TOP or if (wide) Gravity.END else Gravity.START).apply { height = round; topMargin = level; if (wide) rightMargin = edge + round + ctx.dp(16) })
             root.addView(pause, frame(round, Gravity.TOP or Gravity.END).apply { height = round; topMargin = level })
             root.addView(button, FrameLayout.LayoutParams(maxOf(board.card.toInt(), ctx.dp(132)), ctx.dp(84), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = (board.middle - ctx.dp(42)).toInt() })

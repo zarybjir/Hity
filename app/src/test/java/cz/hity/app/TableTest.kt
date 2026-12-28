@@ -90,4 +90,20 @@ class TableTest {
             repeat(n) { assertEquals(2, t.score(it)) }
         }
     }
+
+    @Test fun skippedCardIsReplacedAndTurnStays() {
+        val t = Table(2, songs(1980, 1990, 1970, 2000, 1985))
+        assertTrue(t.skip())
+        assertEquals(0, t.turn)
+        assertEquals(2000, t.song.year)
+        assertTrue(t.first)
+        assertEquals(1, t.score(0))
+        t.put(1)
+        assertTrue(t.correct)
+        assertFalse(t.skip()) // po umístění už ne
+        t.next()
+        assertEquals(1985, t.song.year)
+        assertFalse(t.skip()) // balíček je prázdný
+        assertEquals(1985, t.song.year)
+    }
 }

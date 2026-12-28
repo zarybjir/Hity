@@ -1,6 +1,8 @@
 package cz.hity.app
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -8,6 +10,8 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -24,7 +28,11 @@ class Scene(private val dp: Float) {
     private var w = 0f; private var h = 0f; private var cx = 0f; private var cy = 0f; private var r = 0f
     private var t = 0f
     private var level = 0f
-    private var bands = FloatArray(Beat.BANDS)
+    private var bands = FloatArray(Spectrum.BANDS)
+    private var soft = bands
+    private var caps = bands
+    private var wave = FloatArray(Spectrum.WAVE)
+    private var step = 0f
     private var c = IntArray(4)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -32,12 +40,10 @@ class Scene(private val dp: Float) {
     private val path = Path()
     private val box = RectF()
     private val seed = FloatArray(211) { Random(it * 7919 + 3).nextFloat() }
-    private val jag = FloatArray(3 * JAGS)
-    private var jagAt = 0f
     private val waves = FloatArray(6) { 1f }
-    private var wave = 0
+    private var next = 0
     private var hits = 0
-    private var hit = false
+    private var spin = 0f // údery dobíhané plynule
     private var fade = 1f
     private var ground = 0 // barva podkladu
     private var solid = 0f
@@ -51,18 +57,17 @@ class Scene(private val dp: Float) {
         this.cx = cx - area.left; this.cy = cy - area.top; this.r = r
     }
 
-    fun step(mood: Mood, look: Look, beat: Beat, level: Float, dt: Float) {
+    fun step(mood: Mood, look: Look, sound: Spectrum, dt: Float) {
         c = look.colors
         ground = look.base
         solid = look.solid
-        bands = beat.bands
-        this.level = level
+        bands = sound.bands; soft = sound.soft; caps = sound.caps; wave = sound.wave
+        level = sound.level
+        step = dt
         t += dt * (0.35f + 0.9f * level) * mood.bpm / 100f
-        if (level > 0.55f && !hit) { waves[wave] = 0f; wave = (wave + 1) % waves.size; hits++ }
-        hit = level > 0.35f && (hit || level > 0.55f)
+        if (sound.hits != hits) { hits = sound.hits; waves[next] = 0f; next = (next + 1) % waves.size }
+        spin += (hits - spin) * (1 - exp(-dt / 0.3f))
         for (i in waves.indices) waves[i] = (waves[i] + dt * 0.8f).coerceAtMost(1f)
-        jagAt += dt
-        if (jagAt > 0.07f) { jagAt = 0f; for (i in jag.indices) jag[i] = Random.nextFloat() * 2 - 1 }
     }
 
     /** Měkká světla v pozadí. [orb]: číslo barvy, x, y, poloměr, krytí. */
@@ -98,6 +103,7 @@ class Scene(private val dp: Float) {
             Motif.STRINGS -> strings(canvas); Motif.TREE_RINGS -> treeRings(canvas); Motif.MEADOW -> meadow(canvas); Motif.HILLS -> hills(canvas); Motif.LEAVES -> leaves(canvas)
             Motif.BLOCKS -> blocks(canvas); Motif.CITY -> city(canvas); Motif.SCRATCH -> scratch(canvas); Motif.SPEAKERS -> speakers(canvas); Motif.SQUARE_WAVE -> squareWave(canvas)
             Motif.COUNTDOWN -> countdown(canvas); Motif.FILM_STRIP -> filmStrip(canvas); Motif.PROJECTOR -> projector(canvas); Motif.WARP -> warp(canvas); Motif.CURTAIN -> curtain(canvas)
+            Motif.MILK -> milk(canvas, true); Motif.SCOPE -> milk(canvas, false)
             Motif.RIBBONS, Motif.CALM -> ribbons(canvas)
         }
         canvas.restore()
@@ -112,8 +118,18 @@ class Scene(private val dp: Float) {
         fun part(shift: Int) = ((a shr shift and 255) * (1 - k) + (b shr shift and 255) * k).toInt() shl shift
         return (0xFF shl 24) or part(16) or part(8) or part(0)
     }
-    /** Dílky vzoru, které se postupně mění s údery. */
-    private fun turnOf(n: Int) = (hits + n * 7) / 9
+    /** Dílky vzoru se s údery postupně mění: celá část je pořadí proměny, zbytek její plynulý průběh. */
+    private fun turnOf(n: Int): Float {
+        val v = (spin + (n * 7).mod(9)) / 9
+        val whole = floor(v)
+        val p = min(1f, (v - whole) * 9)
+        return whole + p * p * (3 - 2 * p)
+    }
+    /** Výška zvukové vlny v místě [u] od 0 do 1. */
+    private fun tone(u: Float): Float {
+        val at = u.coerceIn(0f, 1f) * (wave.size - 1); val i = at.toInt().coerceAtMost(wave.size - 2)
+        return wave[i] + (wave[i + 1] - wave[i]) * (at - i)
+    }
     /** Plocha pod křivkou jako svislé sloupce. */
     private inline fun under(canvas: Canvas, y: (Float) -> Float) {
         val step = ceil(w / 420); flat.strokeWidth = step
@@ -171,14 +187,14 @@ class Scene(private val dp: Float) {
     private fun bauhaus(canvas: Canvas) {
         val rows = max(2, (h / (74 * dp)).toInt()); val q = h / rows
         for (y in 0 until rows) for (x in 0..(w / q).toInt()) {
-            val n = x * 17 + y * 29; val k = n + turnOf(n) * 41
+            val n = x * 17 + y * 29; val k = n
             val back = (s(k) * 5).toInt(); val front = (back + 1 + (s(k + 1) * 3).toInt()) % 5
             val beat = 0.86f + 0.14f * bands[n % 12]
             canvas.save()
             canvas.translate((x + 0.5f) * q, (y + 0.5f) * q)
             canvas.clipRect(-q / 2, -q / 2, q / 2, q / 2)
-            canvas.rotate(90f * (s(k + 2) * 4).toInt())
-            full(fill, if (back == 4) ground else c[back]); canvas.drawRect(-q / 2, -q / 2, q / 2, q / 2, fill)
+            canvas.rotate(90f * ((s(k + 2) * 4).toInt() + turnOf(n)))
+            full(fill, if (back == 4) ground else c[back]); canvas.drawRect(-q, -q, q, q, fill)
             full(fill, if (front == 4) ground else c[front])
             when ((s(k + 3) * 7).toInt()) {
                 0 -> canvas.drawCircle(-q / 2, -q / 2, q * beat, fill)
@@ -206,8 +222,9 @@ class Scene(private val dp: Float) {
             var y = 0f
             for (j in 0 until cuts) {
                 val tall = if (j == cuts - 1) h - y else h / cuts * (0.55f + 0.8f * s(i * 5 + j)) + h * 0.06f * sin(t * 0.7f + i)
-                val pick = s(i * 13 + j * 7 + turnOf(i * 3 + j) * 31)
-                full(fill, if (pick < 0.45f) c[(pick * 20).toInt() % 3] else ground)
+                val turn = turnOf(i * 3 + j); val whole = floor(turn).toInt()
+                fun color(n: Int) = s(i * 13 + j * 7 + n * 31).let { if (it < 0.45f) c[(it * 20).toInt() % 3] else ground }
+                full(fill, mix(color(whole), color(whole + 1), turn - whole))
                 canvas.drawRect(x, y, x + wide, y + tall, fill)
                 full(line, c[3]); if (j > 0) canvas.drawLine(x, y, x + wide, y, line)
                 y += tall
@@ -272,7 +289,7 @@ class Scene(private val dp: Float) {
                 canvas.drawRect(x - wide * 0.49f * near, y - tall * 0.47f * near, x + wide * 0.49f * near, y + tall * 0.47f * near, fill)
             }
             fill.color = mix(c[(i + 2) % 4], c[i % 4], 0.4f)
-            for (k in 0 until 8) { fill.alpha = (fade * (14 + 18 * bands[i * 3])).toInt(); canvas.drawRect(x - wide * (0.44f - k * 0.008f), y + tall * (0.08f + k * 0.012f), x + wide * (0.44f - k * 0.008f), y + tall * (0.42f - k * 0.012f), fill) }
+            for (k in 0 until 8) { fill.alpha = (fade * (14 + 18 * soft[i * 3])).toInt(); canvas.drawRect(x - wide * (0.44f - k * 0.008f), y + tall * (0.08f + k * 0.012f), x + wide * (0.44f - k * 0.008f), y + tall * (0.42f - k * 0.012f), fill) }
         }
     }
 
@@ -330,7 +347,7 @@ class Scene(private val dp: Float) {
         fun py(x: Int, y: Int) = (y - 0.4f + 0.75f * (s(x * 5 + y * 23) - 0.5f)) * q + 5 * dp * cos(t * 0.7f + x * 2 + y)
         for (y in 0 until rows) for (x in -1..cols) for (half in 0 until 2) {
             val n = x * 31 + y * 17 + half * 5 + 60
-            val b = bands[n % bands.size]
+            val b = soft[n % soft.size]
             full(fill, mix(c[if (s(n) < 0.42f) 0 else if (s(n) < 0.75f) 1 else if (s(n) < 0.93f) 2 else 3], ground, (0.62f * s(n + 40) - 0.45f * b).coerceIn(0f, 1f)))
             if (half == 0) triangle(canvas, px(x, y), py(x, y), px(x + 1, y), py(x + 1, y), px(x, y + 1), py(x, y + 1))
             else triangle(canvas, px(x + 1, y), py(x + 1, y), px(x + 1, y + 1), py(x + 1, y + 1), px(x, y + 1), py(x, y + 1))
@@ -359,7 +376,7 @@ class Scene(private val dp: Float) {
             val n = x * 17 + y * 29
             canvas.save()
             canvas.translate((x + 0.5f) * q, (y + 0.5f) * q)
-            if (s(n + turnOf(n) * 13) > 0.5f) canvas.rotate(90f)
+            canvas.rotate(90f * ((if (s(n) > 0.5f) 1 else 0) + turnOf(n)))
             line.strokeWidth = q * (if (pass == 0) 0.44f else 0.26f + 0.1f * bands[n % 16])
             for (side in SIDES) {
                 box.set(side * q / 2 - q / 2, side * q / 2 - q / 2, side * q / 2 + q / 2, side * q / 2 + q / 2)
@@ -459,7 +476,7 @@ class Scene(private val dp: Float) {
         for (y in 0..(h / q * 2).toInt() + 1) for (x in -1..(w / q / 1.0f).toInt() + 1) {
             val px = (x + 0.5f * (y % 2)) * q + q / 2; val py = y * q / 2 + q / 2
             full(fill, ground); canvas.drawCircle(px, py, q * 0.5f, fill)
-            val b = bands[(x * 3 + y * 5).mod(bands.size)]
+            val b = soft[(x * 3 + y * 5).mod(soft.size)]
             full(fill, mix(ground, c[0], 0.12f + 0.75f * b * b)); canvas.drawCircle(px, py, q * 0.16f, fill)
             full(line, c[0]); line.strokeWidth = 1.7f * dp
             for (k in 0 until 3) { if (k == 1) full(line, c[2]); canvas.drawCircle(px, py, q * (0.485f - 0.105f * k), line) }
@@ -542,6 +559,56 @@ class Scene(private val dp: Float) {
         }
     }
 
+    // ---- Obraz se zpětnou vazbou jako ve starých přehrávačích
+
+    private var trail: Bitmap? = null
+    private var older: Bitmap? = null
+    private val blend = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val matrix = Matrix()
+
+    /** Zvuková vlna zanechává stopu, která se s hudbou zvětšuje, otáčí a pomalu mizí. */
+    private fun milk(canvas: Canvas, round: Boolean) {
+        val from = trail ?: Bitmap.createBitmap(MILK_W, MILK_H, Bitmap.Config.ARGB_8888)
+        val to = older ?: Bitmap.createBitmap(MILK_W, MILK_H, Bitmap.Config.ARGB_8888)
+        val mx = MILK_W / 2f; val my = MILK_H / 2f
+        to.eraseColor(0)
+        val paint = Canvas(to)
+        val grow = 1 + step * (if (round) 0.45f + 1.1f * level else 0.12f + 0.3f * level)
+        matrix.setScale(grow, if (round) grow else 1 + step * (0.7f + 1.4f * level), mx, my)
+        matrix.postRotate(step * (if (round) 26 else 7) * sin(t * 0.23f), mx, my)
+        blend.alpha = (255 * exp(-step * 1.1f)).toInt().coerceIn(0, 254)
+        paint.drawBitmap(from, matrix, blend)
+        val run = t * 0.35f; val whole = run.toInt()
+        val color = mix(c[whole % 4], c[(whole + 1) % 4], run - whole)
+        line.strokeCap = Paint.Cap.ROUND
+        for (k in 0 until 2) {
+            var px = 0f; var py = 0f
+            val n = if (round) 120 else 127
+            for (i in 0..n) {
+                val u = i / n.toFloat()
+                val x: Float; val y: Float
+                if (round) {
+                    // Konec kruhu navazuje na začátek.
+                    val v = tone(u) * min(1f, (1 - abs(2 * u - 1)) * 6)
+                    val d = (34 + 26 * k) * (1 + 0.25f * level) + v * 60
+                    val a = u * 2 * PI.toFloat() + t * (if (k == 0) 0.3f else -0.2f)
+                    x = mx + d * cos(a); y = my + d * sin(a)
+                } else {
+                    x = u * MILK_W; y = my + (k * 2 - 1) * 14 + tone(if (k == 0) u else 1 - u) * 95 * sin(PI.toFloat() * u)
+                }
+                if (i > 0) add(px, py, x, y)
+                px = x; py = y
+            }
+            full(line, if (k == 0) color else mix(color, -1, 0.45f)); line.strokeWidth = 2.2f - 0.7f * k
+            flush(paint)
+        }
+        trail = to; older = from
+        val size = max(2 * max(cx, w - cx) / MILK_W, 2 * max(cy, h - cy) / MILK_H)
+        matrix.setScale(size, size); matrix.postTranslate(cx - mx * size, cy - my * size)
+        blend.alpha = (255 * fade).toInt()
+        canvas.drawBitmap(to, matrix, blend)
+    }
+
     // ---- Letní party
 
     /** Slunce s paprsky nad mořem. */
@@ -573,7 +640,7 @@ class Scene(private val dp: Float) {
             curve(canvas, 72, ::y)
             for (i in 0 until 20) {
                 val u = (i + 0.5f) / 20
-                val b = bands[(i * 5 + row * 7) % bands.size]
+                val b = soft[(i * 5 + row * 7) % soft.size]
                 val color = c[(i + row) % 4]
                 ink(fill, color, 0.12f + 0.25f * b); canvas.drawCircle(u * w, y(u) + 7 * dp, (8 + 9 * b) * dp, fill)
                 ink(fill, color, 0.55f + 0.45f * b); canvas.drawCircle(u * w, y(u) + 7 * dp, 4.2f * dp, fill)
@@ -648,7 +715,7 @@ class Scene(private val dp: Float) {
             val bend = 1 - 1.2f * (u - 0.5f) * (u - 0.5f)
             val x = u * w
             val y = h * (0.5f + ((row + 0.5f) / 8 - 0.5f) * 1.25f * bend)
-            val b = bands[(i * 3 + row * 5) % bands.size]
+            val b = soft[(i * 3 + row * 5) % soft.size]
             ink(fill, if ((i + row) % 3 == 0) -1 else c[(i + row) % 4], 0.12f + 0.6f * b)
             val a = (4 + 6 * bend) * dp
             box.set(x - a, y - a * 0.55f, x + a, y + a * 0.55f)
@@ -674,10 +741,11 @@ class Scene(private val dp: Float) {
     private fun floor(canvas: Canvas) {
         val size = sqrt(w * h / 130)
         val cols = ceil(w / size).toInt(); val rows = ceil(h / size).toInt()
-        val pattern = hits + (t * 0.8f).toInt()
         for (y in 0 until rows) for (x in 0 until cols) {
-            val pick = s(x * 17 + y * 29 + pattern * 53)
-            ink(fill, c[(pick * 40).toInt() % 4], if (pick > 0.5f) 0.18f + 0.55f * bands[(x * 5 + y * 3) % bands.size] else 0.07f)
+            val n = x * 17 + y * 29; val turn = turnOf(n); val whole = floor(turn).toInt()
+            val a = s(n + whole * 53); val b = s(n + whole * 53 + 53)
+            fun power(v: Float) = if (v > 0.5f) 0.16f + 0.7f * soft[(x * 5 + y * 3) % soft.size] else 0.07f
+            ink(fill, mix(c[(a * 40).toInt() % 4], c[(b * 40).toInt() % 4], turn - whole), power(a) + (power(b) - power(a)) * (turn - whole))
             canvas.drawRect(x * size + 1.5f * dp, y * size + 1.5f * dp, (x + 1) * size - 1.5f * dp, (y + 1) * size - 1.5f * dp, fill)
         }
     }
@@ -690,23 +758,29 @@ class Scene(private val dp: Float) {
                 val tall = h * (0.04f + 0.8f * across((i + 0.5f) / n)); val x = (i + 0.5f) * w / n
                 add(x, h, x, h - tall)
             }
-            ink(line, c[part], 0.6f); canvas.drawLines(lines, 0, used, line)
+            ink(line, c[part], 0.75f); canvas.drawLines(lines, 0, used, line)
             for (i in 0 until used step 4) { lines[i + 1] = 0f; lines[i + 3] = (h - lines[i + 3]) * 0.45f }
             ink(line, c[part], 0.22f); flush(canvas)
         }
+        // Padající špičky.
+        for (i in 0 until n) {
+            val u = (i + 0.5f) / n; val y = h - h * (0.04f + 0.8f * caps[(abs(u - 0.5f) * 2 * (caps.size - 1)).toInt()]) - 5 * dp
+            add(i * w / n + w / n * 0.19f, y, i * w / n + w / n * 0.81f, y)
+        }
+        full(line, c[3]); line.strokeWidth = 3 * dp; flush(canvas)
     }
 
     // ---- Rock a metal
 
-    /** Elektrický výboj přes celý stůl a tlaková vlna s každým úderem. */
+    /** Osciloskop přes celý stůl a tlaková vlna s každým úderem. */
     private fun lightning(canvas: Canvas) {
         line.strokeCap = Paint.Cap.ROUND
         for (k in 0 until 3) {
-            fun y(u: Float) = cy + jag[k * JAGS + (u * (JAGS - 1) + 0.5f).toInt()] * sin(PI.toFloat() * u) * h * (0.04f + 0.55f * across(u))
+            fun y(u: Float) = cy + tone(if (k == 1) 1 - u else u) * min(1f, sin(PI.toFloat() * u) * 3) * h * (0.75f - 0.2f * k)
             ink(line, c[k], 0.14f); line.strokeWidth = 9 * dp
-            curve(canvas, JAGS - 1, ::y)
+            curve(canvas, 127, ::y)
             ink(line, if (k == 0) c[3] else c[k], 0.8f); line.strokeWidth = (2.6f - k * 0.7f) * dp
-            curve(canvas, JAGS - 1, ::y)
+            curve(canvas, 127, ::y)
         }
         shock(canvas, 5 * dp)
     }
@@ -759,7 +833,8 @@ class Scene(private val dp: Float) {
     private fun strobe(canvas: Canvas) {
         val n = 12
         for (i in 0 until n) {
-            val on = if ((i * 5 + hits) % 4 == 0) level else 0.5f * bands[i * 2]
+            val near = max(0f, cos((i - spin) * PI.toFloat() / 2))
+            val on = 0.45f * soft[i * 2] + 0.75f * near * near * level
             val x = w * (i - 1f) / (n - 2); val wide = w / n * 0.7f
             ink(fill, c[i % 4], 0.08f + 0.7f * on)
             path.rewind(); path.moveTo(x, h); path.lineTo(x + wide, h); path.lineTo(x + wide + h * 0.5f, 0f); path.lineTo(x + h * 0.5f, 0f); path.close()
@@ -789,7 +864,7 @@ class Scene(private val dp: Float) {
         val big = r * 1.7f
         ink(fill, 0xFF05060C.toInt(), 0.75f); canvas.drawCircle(cx, cy, big, fill)
         for (i in 0 until 17) {
-            ink(line, c[i / 4 % 4], 0.14f + 0.6f * bands[i]); line.strokeWidth = (0.8f + 2.2f * bands[i]) * dp
+            ink(line, c[i / 4 % 4], 0.14f + 0.6f * soft[i]); line.strokeWidth = (0.8f + 2.2f * bands[i]) * dp
             canvas.drawCircle(cx, cy, r * 0.64f + (big - r * 0.68f) * i / 17, line)
         }
         box.set(cx - big, cy - big, cx + big, cy + big)
@@ -898,12 +973,12 @@ class Scene(private val dp: Float) {
         for (k in 0 until 6) {
             val b = bands[k * 4]
             ink(line, c[3], 0.35f + 0.4f * b); line.strokeWidth = (2.6f - 0.3f * k) * dp
-            curve(canvas, 48) { u -> h * (0.14f + 0.145f * k) + sin(PI.toFloat() * u * (k % 3 + 2)) * sin(t * 26 + k) * h * 0.06f * b }
+            curve(canvas, 48) { u -> h * (0.14f + 0.145f * k) + sin(PI.toFloat() * u) * tone((u + k * 0.13f) % 1f) * h * (0.05f + 0.16f * b) }
         }
         for (i in 0 until 50) {
             val life = (t * (0.1f + 0.12f * s(i)) + s(i + 50)) % 1f
             val x = w * s(i + 100) + sin(t * 2 + i) * 9 * dp
-            ink(fill, c[if (i % 3 == 0) 0 else 3], sin(PI.toFloat() * life) * (0.5f + 0.4f * sin(t * 9 + i * 2)))
+            ink(fill, c[if (i % 3 == 0) 0 else 3], sin(PI.toFloat() * life) * (0.6f + 0.3f * sin(t * 3 + i * 2)))
             canvas.drawCircle(x, h * (1 - life), (1.4f + 2.4f * s(i)) * dp * (1 + 0.6f * level), fill)
         }
     }
@@ -920,7 +995,7 @@ class Scene(private val dp: Float) {
                 if (i > 0) add(px, py, x, y)
                 px = x; py = y
             }
-            ink(line, c[if (k % 4 == 3) 0 else 3], 0.18f + 0.45f * bands[k]); line.strokeWidth = (1.2f + 1.6f * s(k)) * dp
+            ink(line, c[if (k % 4 == 3) 0 else 3], 0.18f + 0.45f * soft[k]); line.strokeWidth = (1.2f + 1.6f * s(k)) * dp
             flush(canvas)
         }
     }
@@ -979,6 +1054,11 @@ class Scene(private val dp: Float) {
                     canvas.drawRect(x - step * 0.4f, y - tall * 0.38f, x + step * 0.4f, y + tall * 0.38f, fill)
                 }
             }
+            full(fill, c[1])
+            for (side in SIDES) for (up in SIDES) {
+                val x = cx + side * (i + 0.5f) * step; val y = h / 2 + up * (1.25f + max(caps[i * 2], caps[i * 2 + 1]) * 7) * tall
+                canvas.drawRect(x - step * 0.4f, y - 1.5f * dp, x + step * 0.4f, y + 1.5f * dp, fill)
+            }
         }
     }
 
@@ -996,7 +1076,7 @@ class Scene(private val dp: Float) {
                 while (top + (row + 1.5f) * pane * 2 < h) {
                     for (k in 0 until 3) {
                         val pick = s(i * 31 + row * 7 + k * 13)
-                        if ((pick > 0.5f) == (color == 0) && pick * 1.6f % 1f < 0.25f + 0.75f * bands[(i + row) % bands.size]) dot((i + 0.22f + 0.28f * k) * wide, top + (row + 1) * pane * 2)
+                        if ((pick > 0.5f) == (color == 0) && pick * 1.6f % 1f < 0.3f + 0.55f * soft[i]) dot((i + 0.22f + 0.28f * k) * wide, top + (row + 1) * pane * 2)
                     }
                     row++
                 }
@@ -1011,7 +1091,7 @@ class Scene(private val dp: Float) {
         for (i in 0 until 14) {
             val d = r * 0.68f + (w * 0.52f - r * 0.68f) * i / 13
             box.set(cx - d, cy - d, cx + d, cy + d)
-            ink(line, c[i % 4], 0.3f + 0.6f * bands[i * 2]); line.strokeWidth = (3 + 7 * bands[i * 2]) * dp
+            ink(line, c[i % 4], 0.3f + 0.6f * soft[i * 2]); line.strokeWidth = (3 + 7 * bands[i * 2]) * dp
             val at = back * (if (i % 2 == 0) 1 else -1) + i * 47
             canvas.drawArc(box, at, 60f + 50 * s(i), false, line)
             canvas.drawArc(box, at + 180, 40f + 60 * s(i + 9), false, line)
@@ -1039,10 +1119,11 @@ class Scene(private val dp: Float) {
         for (k in 0 until 4) {
             var before = h * (0.17f + 0.22f * k)
             val base = before
-            for (i in 0 until n) {
-                val b = bands[(i * 3 + k * 9) % bands.size]
-                val y = base + (if ((i + (t * 5).toInt()) % 2 == 0) -1 else 1) * h * 0.1f * b
-                add(i * w / n, before, i * w / n, y); add(i * w / n, y, (i + 1) * w / n, y); before = y
+            val run = t * 2.2f * (if (k % 2 == 0) 1 else -1); val whole = floor(run).toInt()
+            for (i in -1..n + 1) {
+                val at = i + whole; val x = (i - (run - whole)) * w / n
+                val y = base + (if (at.mod(2) == 0) -1 else 1) * h * 0.115f * bands[(at * 3 + k * 9).mod(bands.size)]
+                add(x, before, x, y); add(x, y, x + w / n, y); before = y
             }
             ink(line, c[k], 0.7f); line.strokeWidth = 4 * dp; flush(canvas)
         }
@@ -1079,7 +1160,7 @@ class Scene(private val dp: Float) {
         val shift = t * 34 * dp
         for (i in -1..(w / step).toInt() + 1) {
             val x = i * step - shift % step; val n = i + (shift / step).toInt()
-            ink(fill, c[(n % 4 + 4) % 4], 0.3f + 0.4f * bands[(n * 5 % 32 + 32) % 32])
+            ink(fill, c[(n % 4 + 4) % 4], 0.3f + 0.4f * soft[(n * 5 % 32 + 32) % 32])
             canvas.drawRect(x + step * 0.04f, top + tall * 0.17f, x + step * 0.96f, top + tall * 0.83f, fill)
         }
         val hole = tall / 9
@@ -1095,7 +1176,7 @@ class Scene(private val dp: Float) {
     private fun projector(canvas: Canvas) {
         for (k in 0 until 2) for (j in 0 until 3) {
             val x = if (k == 0) 0f else w; val far = w - x
-            val open = h * (0.28f + 0.16f * j + 0.12f * level) * (0.9f + 0.1f * sin(t * 11))
+            val open = h * (0.28f + 0.16f * j + 0.12f * level) * (0.95f + 0.05f * sin(t * 3))
             ink(fill, c[if (k == 0) 0 else 3], 0.13f)
             triangle(canvas, x, h / 2, far, h / 2 - open, far, h / 2 + open)
         }
@@ -1137,7 +1218,8 @@ class Scene(private val dp: Float) {
     }
 
     private companion object {
-        const val JAGS = 56
+        const val MILK_W = 480
+        const val MILK_H = 270
         val SIDES = floatArrayOf(-1f, 1f)
     }
 }

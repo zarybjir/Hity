@@ -13,7 +13,8 @@ class Table(val players: Int, private val deck: List<Song>, private val goal: In
         private set
 
     /** První tah hry. */
-    val first get() = drawn == players + 1
+    var first = true
+        private set
 
     /** Skladba na tahu, do umístění skrytá. */
     var song = deck[drawn++]
@@ -42,12 +43,20 @@ class Table(val players: Int, private val deck: List<Song>, private val goal: In
 
     fun put(index: Int) {
         if (phase != Phase.PLACING) return
+        first = false
         val line = hands[turn]
         // Stejný rok smí být na kterékoli straně.
         correct = (index == 0 || line[index - 1].year <= song.year) && (index == line.size || song.year <= line[index].year)
         line.add(index, song)
         place = index
         phase = if ((correct && line.size >= goal) || drawn == deck.size) Phase.OVER else Phase.SHOWN
+    }
+
+    /** Vymění skladbu, kterou nejde pustit. Hráč zůstává na tahu. Vrací false, když v balíčku žádná další není. */
+    fun skip(): Boolean {
+        if (phase != Phase.PLACING || drawn == deck.size) return false
+        song = deck[drawn++]
+        return true
     }
 
     fun next() {

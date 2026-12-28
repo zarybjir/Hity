@@ -12,10 +12,12 @@ import android.view.KeyEvent
 
 /** Přehrání skladby v jiné aplikaci přes běžné odkazy, bez Spotify API a YouTube API. */
 object Player {
-    private const val MUSIC = "com.google.android.apps.youtube.music"
-    private const val YOUTUBE = "com.google.android.youtube"
+    const val MUSIC = "com.google.android.apps.youtube.music"
+    const val YOUTUBE = "com.google.android.youtube"
     private const val SPOTIFY = "com.spotify.music"
     private const val WAIT = 6000L
+    private const val PART = "usek"
+    const val SECONDS = 45
     private val main = Handler(Looper.getMainLooper())
 
     /** Nainstalované přehrávače, první má přednost. */
@@ -28,12 +30,17 @@ object Player {
 
     fun openMusic(ctx: Context) { ctx.packageManager.getLaunchIntentForPackage(MUSIC)?.let { ctx.startActivity(it) } }
 
-    /** Odkaz na skladbu, nebo null, když pro přehrávač chybí ID. */
-    private fun link(player: String, song: Song) = when {
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("nastaveni", Context.MODE_PRIVATE)
+
+    /** Hraje se jen úsek od výrazné části, jinak celá skladba od začátku. */
+    fun part(ctx: Context) = prefs(ctx).getBoolean(PART, false)
+    fun part(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(PART, on).apply()
+
+    /** Odkaz na skladbu, nebo null, když pro přehrávač chybí ID. Čas začátku umí jen YouTube a YouTube Music. */
+    fun link(player: String, song: Song, part: Boolean): String? = when {
         player == SPOTIFY -> song.spotify.ifEmpty { null }?.let { "spotify:track:$it" }
         song.youtube.isEmpty() -> null
-        player == MUSIC -> "https://music.youtube.com/watch?v=${song.youtube}"
-        else -> "https://www.youtube.com/watch?v=${song.youtube}"
+        else -> "https://${if (player == MUSIC) "music" else "www"}.youtube.com/watch?v=${song.youtube}" + if (part && song.hook > 0) "&t=${song.hook}" else ""
     }
 
     /** Pustit skladbu podle názvu umí jen YouTube Music a Spotify. */
@@ -56,16 +63,33 @@ object Player {
         key(ctx, KeyEvent.KEYCODE_MEDIA_PAUSE)
     }
 
-    fun resume(ctx: Context) = key(ctx, KeyEvent.KEYCODE_MEDIA_PLAY)
+    fun resume(ctx: Context) {
+        key(ctx, KeyEvent.KEYCODE_MEDIA_PLAY)
+        limit(ctx)
+    }
+
+    /** Úsek skončí pauzou. Čas se počítá, až když skladba opravdu hraje. */
+    private fun limit(ctx: Context) {
+        if (!part(ctx)) return
+        val check = object : Runnable {
+            var tries = 0
+            override fun run() {
+                if (audio(ctx).isMusicActive) main.postDelayed({ key(ctx, KeyEvent.KEYCODE_MEDIA_PAUSE) }, SECONDS * 1000L)
+                else if (++tries < 120) main.postDelayed(this, 250)
+            }
+        }
+        main.postDelayed(check, 1000)
+    }
 
     fun play(ctx: Context, song: Song) {
         stop(ctx) // předchozí skladba musí ztichnout, jinak nejde poznat, zda hraje nová
         Cover.say("")
-        val player = players(ctx).firstOrNull { link(it, song) != null || canSearch(it, song) }
+        val player = players(ctx).firstOrNull { link(it, song, false) != null || canSearch(it, song) }
             ?: return Cover.say("Tuto skladbu nejde v nainstalovaných přehrávačích pustit.")
-        val link = link(player, song)
+        val link = link(player, song, part(ctx))
         if (link == null) search(ctx, player, song) else open(ctx, player, Intent(Intent.ACTION_VIEW, Uri.parse(link))
             .putExtra(Intent.EXTRA_REFERRER, Uri.parse("android-app://${ctx.packageName}")))
+        limit(ctx)
         main.postDelayed({
             if (audio(ctx).isMusicActive) return@postDelayed
             // Odkaz skladbu jen zobrazil: spustí se vyhledáním podle interpreta a názvu.

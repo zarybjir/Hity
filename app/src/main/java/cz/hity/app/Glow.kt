@@ -19,40 +19,36 @@ import android.media.audiofx.Visualizer
 import android.os.SystemClock
 import android.view.View
 import kotlin.math.cos
-import kotlin.math.exp
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
 
-/** Síla hudby a jejích pásem, 0 až 1. S oprávněním podle zvuku telefonu, jinak v odhadnutém tempu žánru. */
+/** Zvuk telefonu pro světla a vizualizaci. Vyžaduje oprávnění a zapnutou volbu, jinak se efekty jen klidně vlní. */
 class Beat(private val ctx: Context) {
+    val spectrum = Spectrum()
     private var visualizer: Visualizer? = null
-    private var peak = 1f
-    @Volatile private var bass = 0f
-    @Volatile private var heardAt = 0L
-    private var level = 0f
+    private var fft = ByteArray(0)
+    private var waveform = ByteArray(0)
     private var playing = false
     private var checkedAt = 0L
-    private val heard = FloatArray(BANDS)
-    private val peaks = FloatArray(BANDS) { 12f }
-
-    /** Pásma od basů po výšky. */
-    val bands = FloatArray(BANDS)
+    private var readAt = 0L
+    private var triedAt = 0L
 
     fun start() {
         if (!allowed(ctx)) return
-        // Některé telefony čtení společného výstupu nedovolí, potom zůstane odhadnuté tempo.
-        visualizer = runCatching {
+        triedAt = SystemClock.uptimeMillis()
+        // Některé telefony čtení společného výstupu nedovolí. Starší čtení se zahodí, až když se podaří nové.
+        runCatching {
             Visualizer(0).apply {
                 enabled = false
                 captureSize = Visualizer.getCaptureSizeRange()[1]
-                setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
-                    override fun onWaveFormDataCapture(v: Visualizer, data: ByteArray, rate: Int) {}
-                    override fun onFftDataCapture(v: Visualizer, data: ByteArray, rate: Int) = read(data)
-                }, Visualizer.getMaxCaptureRate(), false, true)
                 enabled = true
             }
-        }.getOrNull()
+        }.onSuccess { v ->
+            stop()
+            fft = ByteArray(v.captureSize)
+            waveform = ByteArray(v.captureSize)
+            visualizer = v
+        }
     }
 
     fun stop() {
@@ -60,52 +56,27 @@ class Beat(private val ctx: Context) {
         visualizer = null
     }
 
-    private fun read(fft: ByteArray) {
-        var sum = 0f
-        for (i in 1..5) sum += hypot(fft[2 * i].toFloat(), fft[2 * i + 1].toFloat())
-        if (sum > 5) heardAt = System.currentTimeMillis()
-        peak = max(peak * 0.997f, max(sum, 20f))
-        bass = sum / peak
-        for (b in 0 until BANDS) {
-            var top = 0f
-            for (i in EDGES[b] until EDGES[b + 1]) top = max(top, hypot(fft[2 * i].toFloat(), fft[2 * i + 1].toFloat()))
-            peaks[b] = max(peaks[b] * 0.997f, max(top, 6f))
-            heard[b] = top / peaks[b]
-        }
-    }
-
-    fun level(bpm: Int): Float {
-        val now = System.currentTimeMillis()
-        if (now - checkedAt > 400) {
+    fun step(dt: Float) {
+        val now = SystemClock.uptimeMillis()
+        if (now - checkedAt > 300) {
             checkedAt = now
             playing = ctx.getSystemService(AudioManager::class.java).isMusicActive
+            if (playing && !spectrum.heard && now - triedAt > 6000) start()
         }
-        val real = now - heardAt < 1500
-        for (b in 0 until BANDS) {
-            // Bez čtení zvuku: basy v tempu, výšky rychleji a slaběji.
-            val beat = (now % (60000 / bpm)) / (60000f / bpm)
-            val target = when {
-                !playing -> 0f
-                real -> heard[b]
-                b < 10 -> exp(-3f * beat) * (0.95f - b * 0.03f)
-                else -> (0.3f + 0.3f * sin(now * 0.004f * (1 + b % 5 * 0.4f) + b)) * (0.5f + 0.5f * exp(-3f * ((beat * 2) % 1f)))
-            }
-            bands[b] = max(target, bands[b] * 0.88f)
+        val v = visualizer
+        if (v != null && playing && now - readAt >= 24) {
+            val span = ((now - readAt) / 1000f).coerceAtMost(0.2f)
+            readAt = now
+            runCatching { if (v.getFft(fft) == Visualizer.SUCCESS && v.getWaveForm(waveform) == Visualizer.SUCCESS) spectrum.hear(fft, waveform, span) }
         }
-        val target = when {
-            !playing -> 0f
-            real -> bass * bass
-            else -> exp(-3.5f * (now % (60000 / bpm)) / (60000f / bpm)) * 0.8f
-        }
-        level = max(target, level * 0.9f)
-        return level
+        spectrum.step(dt, playing)
     }
+
+    /** Stav pro nabídku. */
+    val state get() = if (!allowed(ctx)) "vypnuto" else if (spectrum.heard) "zapnuto" else "zvuk není slyšet"
 
     companion object {
         const val ON = "svetla"
-        const val BANDS = 32
-        // Hranice pásem v bodech spektra, výš jsou pásma širší. První bod je stejnosměrná složka.
-        private val EDGES = IntArray(BANDS + 1).also { e -> e[0] = 1; for (i in 1..BANDS) e[i] = max(e[i - 1] + 1, Math.pow(220.0, i / BANDS.toDouble()).toInt()) }
 
         fun set(ctx: Context, on: Boolean) = ctx.getSharedPreferences("nastaveni", Context.MODE_PRIVATE).edit().putBoolean(ON, on).apply()
         fun permitted(ctx: Context) = ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -250,7 +221,8 @@ class Glow(ctx: Context) {
 
     /** Vrací sílu hudby pro ostatní části stolu. */
     fun draw(canvas: Canvas, dt: Float, beat: Beat): Float {
-        val level = beat.level(mood.bpm)
+        beat.step(dt)
+        val level = beat.spectrum.level
         turn += dt * (mood.bpm / 100f) * (0.25f + level * 0.9f)
         val fade = ((SystemClock.uptimeMillis() - since) / 900f).coerceIn(0f, 1f)
         small.eraseColor(mix(before, look.base, fade))
@@ -261,7 +233,7 @@ class Glow(ctx: Context) {
         }
         val scenes = prefs.getBoolean(SCENES, true) // vypnuté vizualizace nechají jen barvu stolu a světla
         if (scenes) {
-            scene.step(mood, look, beat, level, dt)
+            scene.step(mood, look, beat.spectrum, dt)
             scene.lights(motif) { i, x, y, r, a -> orb(i, x, y, r, a * fade) }
         }
         canvas.drawBitmap(small, null, area, stretch)
@@ -276,7 +248,7 @@ class Glow(ctx: Context) {
         if (look.glow == 0f) canvas.drawRect(area, grain) // zrno papíru místo záře
         // Bez neonu je okraj jen jemně zatmavený.
         paint.color = halo
-        paint.alpha = if (look.glow > 0) (255 * fade * look.glow * (0.3f + 0.7f * level)).toInt() else 70
+        paint.alpha = if (look.glow > 0) (255 * fade * look.glow * (0.45f + 0.55f * level)).toInt() else 70
         canvas.drawBitmap(rim, null, area, paint)
         canvas.drawBitmap(slab, 0f, 0f, null)
         // Odlesk, který se po skle pomalu přesouvá.
