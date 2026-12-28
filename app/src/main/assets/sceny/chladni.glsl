@@ -1,0 +1,8 @@
+// Zvukové obrazce: zlatý prach na chvějící se desce se sesype tam, kde deska stojí. S úderem se obrazec změní.
+float mode(vec2 q, float n) { float N = 5. + floor(hash(n) * 4.), k = 17. + 15. * hash(n + 3.), s = 0.; for (int i = 0; i < 8; i++) { if (float(i) >= N) break; float a = PI * float(i) / N; s += cos(dot(q, vec2(cos(a), sin(a))) * k); } return (s + .6 * cos(length(q) * k * .5)) / sqrt(N); }
+vec3 scene(vec2 p, vec2 uv) {
+  vec2 q = p * rot(uMove * .02); float n = floor(uSpin * .5) + uSeed * 7., f = smoothstep(0., 1., fract(uSpin * .5)); float h = mix(mode(q, n), mode(q, n + 1.), f), e = .004; vec2 q2 = q + vec2(e, 0), q3 = q + vec2(0, e); vec2 g = vec2(mix(mode(q2, n), mode(q2, n + 1.), f) - h, mix(mode(q3, n), mode(q3, n + 1.), f) - h) / e; float d = abs(h) / (length(g) + 5.);
+  float sh = .0045 + .005 * uPart.x + .011 * uBlow.x; vec3 c = uBase * uBase * -.6 + uB * uB * .05 * smoothstep(-1.5, 2., h); c += lamp(h * .16 + .2) * .06 * smoothstep(.3, 2.2, abs(h)) * (.2 + 1.4 * uPart.y);
+  for (int i = 0; i < 4; i++) { float k = float(i), sc = 150. - 26. * k; vec2 u = p * sc + 17. * k; vec2 id = floor(u); vec2 j = .3 * (vec2(hash(id + k), hash(id + 4. + k)) * 2. - 1.) * (1. + 1.2 * uBlow.x * sin(uTime * 40. * hash(id) + 6.) * uDrive); float r = hash(id + 11. * k), dens = exp(-d * d / (sh * sh) * (.45 + .5 * k)) * .93 + .008 * (.3 + uPart.z); float on = step(1. - dens, r) * smoothstep(.5, .16, length(fract(u) - .5 - j)); float gl = pow(hash(id + 21.), 6.); vec3 m = mix(lamp(.02 + .25 * hash(id + 3.)), uD * uD, .25); c = mix(c, m * (.35 + .75 * hash(id + 6.)) + hi() * gl * (.5 + 1.6 * cap(hash(id + 8.))), on * (.9 - .1 * k)); }
+  c += uA * uA * .1 * exp(-d * d / (sh * sh * 9.)) * (.4 + uBlow.x + uPart.y); return film(c * 1.1);
+}

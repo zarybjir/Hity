@@ -42,8 +42,14 @@ float seg(vec2 p, vec2 a, vec2 b) { vec2 q = p - a, d = b - a; return length(q -
 float smin(float a, float b, float k) { float h = max(k - abs(a - b), 0.) / k; return min(a, b) - h * h * k * .25; }           // slití tvarů
 float voice(float age) { return (hist(.45, age) + hist(.53, age) + hist(.61, age) + hist(.69, age)) * .25; }                  // zpěv a melodie
 float pitch(float age) { float s = .02, m = 0.; for (int i = 0; i < 9; i++) { float x = .36 + .05 * float(i), v = hist(x, age); v *= v * v; s += v; m += v * float(i) / 8.; } return m / s; } // výška melodie 0 až 1
+// Svícení: barvy se sčítají jako světlo a nakonec se převedou jako na filmu, přepaly přejdou do bílé.
+vec3 lamp(float t) { t = fract(t) * 4.; float i = floor(t); vec3 c = mix(pick(i), pick(i + 1.), smoothstep(0., 1., t - i)); return c * c; } // plynulý kruh barev stolu
+vec3 film(vec3 c) { c = max(c + uBase * uBase, 0.); c = c * (2.51 * c + .03) / (c * (2.43 * c + .59) + .14); return pow(clamp(c, 0., 1.), vec3(.4545)); }
+float beatAt(vec2 p, float size) { float s = 0.; for (int i = 0; i < 8; i++) { vec4 h = uHits[i]; vec2 at = vec2((hash(h.z) * 2. - 1.) * wide(), (hash(h.z + 3.) * 2. - 1.) * tall()); s += h.y * exp(-h.x * 3.5) * smoothstep(0., .05, h.x) * exp(-dot(p - at, p - at) / (size * size)); } return s; } // záblesky úderů
+float shock(float r, float speed) { float s = 0.; for (int i = 0; i < 8; i++) { vec4 h = uHits[i]; float d = r - h.x * speed; s += h.y * exp(-d * d * 90.) * exp(-h.x * 1.6); } return s; } // kruhové vlny od kartičky
 vec3 scene(vec2 p, vec2 uv);
 void main() {
   vec2 p = (gl_FragCoord.xy - uCenter) / min(uRes.x, uRes.y);
-  outColor = vec4(clamp(scene(p, gl_FragCoord.xy / uRes), 0., 1.), 1.);
+  vec3 c = clamp(scene(p, gl_FragCoord.xy / uRes), 0., 1.);
+  outColor = vec4(c + (hash(gl_FragCoord.xy) - .5) / 255., 1.); // zrno proti pruhům v přechodech
 }

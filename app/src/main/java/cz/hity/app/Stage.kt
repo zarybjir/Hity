@@ -117,7 +117,7 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
         private var time = 0f
         private var move = 3.7f
         private var spin = 0f
-        private var budget = 620_000f // kolik bodů vizualizace počítá, podle výkonu telefonu
+        private val budgets = HashMap<Motif, Float>() // kolik bodů která vizualizace počítá, podle výkonu telefonu
         private var pace = 0.016f
         private var checked = 0f
 
@@ -250,7 +250,7 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
                 places.clear()
                 scene = try { program(read("_spolecne") + read(play.motif.file)) } catch (e: IllegalStateException) {
                     Log.w("Hity", "Scéna ${play.motif} nejde přeložit", e) // grafika telefonu si s ní neporadí, náhradou je analyzátor
-                    program(read("_spolecne") + read(Motif.BARS.file))
+                    program(read("_spolecne") + read(Motif.RING.file))
                 }
                 shown = play
                 fade = 0f
@@ -270,7 +270,8 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
                 // Telefon, který nestíhá, počítá menší obraz.
                 pace += (passed - pace) * 0.03f
                 checked += dt
-                if (checked > 1.5f && pace > 0.024f && !play.idle && budget > 160_000) { budget *= 0.7f; checked = 0f }
+                var budget = budgets[play.motif] ?: if (play.idle) 160_000f else 480_000f
+                if (checked > 1.5f && pace > 0.024f && !play.idle && budget > 130_000) { budget *= 0.7f; budgets[play.motif] = budget; checked = 0f }
                 val scale = min(1f, sqrt(budget / (bw * bh)))
                 val tw = (bw * scale / 8).toInt() * 8 + 8; val th = (bh * scale / 8).toInt() * 8 + 8
                 if (tw != w || th != h) resize(tw, th)

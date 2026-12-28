@@ -1,0 +1,8 @@
+// Proudy: tisíce hedvábných vláken obtékají víry, lesk po nich klouže a síla hudby je napíná.
+float psi(vec2 p) { float s = p.y * .55 + .1 * sin(p.x * 2.6 + uMove * .12 + uSeed) + .05 * sin(p.x * 6. - p.y * 4. + uMove * .2); for (int i = 0; i < 6; i++) { float k = float(i); vec2 at = vec2((fract(k * .618 + .13 + uSeed * .1) * 2. - 1.) * wide() * 1.05, (hash(k + uSeed) * 2. - 1.) * tall()) + .1 * vec2(sin(uMove * .11 + k * 2.), cos(uMove * .14 + k)); vec2 d = p - at; s += (mod(k, 2.) * 2. - 1.) * (.07 + .06 * soft(.08 + .13 * k)) * log(dot(d, d) + .012); } return s; }
+vec3 scene(vec2 p, vec2 uv) {
+  float e = .003, s = psi(p); vec2 g = vec2(psi(p + vec2(e, 0)) - s, psi(p + vec2(0, e)) - s) / e; float gl = length(g) + 1e-4; vec2 T = vec2(-g.y, g.x) / gl; float al = p.x * T.x + p.y * T.y;
+  float a = noise(vec2(s * 46., al * .7 + 3.)), b = noise(vec2(s * 128. + 9., al * 1.3 - uMove * .1)), c0 = noise(vec2(s * 330. + 5., al * 2.)); float fine = smoothstep(260., 60., 330. * gl * px() * 90.); float str = .5 * a + .32 * b + .18 * mix(.5, c0, fine), lift = (a - .5) * 1.1 + (b - .5) * .7;
+  vec2 L = vec2(cos(uMove * .08 + .8), sin(uMove * .08 + .8)); float tl = dot(T, L) * .9 + lift * .35, sp = pow(max(0., 1. - tl * tl), 14.), sp2 = pow(max(0., 1. - pow(dot(T, L.yx * vec2(1, -1)) + lift * .3 + .15, 2.)), 26.);
+  float hue = s * .55 + .06 * a, v = band(clamp(abs(fract(s * .8 + .2) * 2. - 1.) * .8 + .06, 0., 1.)); vec3 m = lamp(hue); vec3 c = m * (.05 + .3 * str * str) + m * sp * str * 1.5 + (uD * uD * .6 + m * .6) * sp2 * str * str * (.7 + 1.8 * v); c *= .5 + 1.1 * v; c += lamp(hue + .2) * 1.6 * str * str * beatAt(p, .3); c += (m + .2) * str * str * shock(length(p), .9) * .7; c *= .55 + .6 * smoothstep(.2, 2., gl); return film(c * 1.5);
+}

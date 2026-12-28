@@ -18,7 +18,7 @@ class MoodTest {
 
     @Test fun `tichy zpev nedostane divokou vizualizaci`() {
         val calm = Motif.fit(song(1, 1, Style.FILM, Style.SLOW)); val wild = Motif.fit(song(2, 5, Style.DANCE))
-        assertTrue(calm.none { it in wild } && Motif.MONSTERS in wild && Motif.LANTERNS in calm)
+        assertTrue(calm.none { it in wild } && Motif.GEM in wild && Motif.NEBULA in calm)
     }
 
     @Test fun `vhodne vizualizace se vystridaji vsechny`() {
