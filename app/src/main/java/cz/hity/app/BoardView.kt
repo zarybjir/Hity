@@ -74,6 +74,10 @@ class BoardView(context: Context, private val table: Table, private val facing: 
     /** Vizualizace, leží pod touto plochou. */
     val stage = Stage(context)
     private val glow = Glow(context, stage)
+    /** Zkouška zvuku místo vizualizace, zapíná se v nabídce. */
+    var probe: Probe? = null
+        private set
+    fun probe(on: Boolean) { probe = if (on) Probe(context, stage.beat) else null }
     private val rim = Rim(table, facing, resources.displayMetrics.density)
 
     /** Letící mince nebo světlo. Souřadnice jsou v obrazovce, [done] nastane po přistání. */
@@ -302,10 +306,11 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         space.set(0f, if (facing) height - center + seats[1].tall else 0f, width.toFloat(), center - seats[0].tall)
         stage.space(space, width / 2f, middle, card / 2)
         val level = glow.draw(canvas, dt)
+        probe?.draw(canvas, space, middle, card, dt)
         rings += dt * (12 + 70 * level)
         rim.draw(canvas, dt, level)
         purses()
-        glow.hint(canvas, space.bottom - 6 * resources.displayMetrics.density)
+        if (probe == null) glow.hint(canvas, space.bottom - 6 * resources.displayMetrics.density)
 
         for (s in seats) turned(canvas, s) {
             zone(canvas, s, level)

@@ -28,6 +28,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
  * Zvuk pro vizualizaci. Vyžaduje oprávnění a zapnutou volbu, jinak se obraz jen klidně vlní.
@@ -37,11 +38,15 @@ class Beat(private val ctx: Context) {
     val spectrum = Spectrum()
     private val audio = ctx.getSystemService(AudioManager::class.java)
     private var readers = emptyList<Reader>()
-    @Volatile private var playing = false
+    @Volatile var playing = false
+        private set
     @Volatile private var since = 0L // od kdy hudba hraje
     @Volatile private var directAt = -10_000L // kdy naposled přišel zvuk přímo z výstupu
     @Volatile private var directFrom = 0L // od kdy z výstupu přichází bez přerušení
-    @Volatile private var byMic = false
+    @Volatile var byMic = false
+        private set
+    @Volatile private var force = 0f // poslední naměřená síla zvuku bez jakýchkoli úprav
+    @Volatile private var forceAt = -10_000L
     @Volatile private var output = "V0" // poslední potíž přímého čtení a mikrofonu
     @Volatile private var room = "M0"
     private var silentSince = 0L
@@ -118,6 +123,7 @@ class Beat(private val ctx: Context) {
                         if (now - directAt > 600) directFrom = now
                         directAt = now; quietAt = now; tries = 0; proven = true
                         source(false)
+                        force = if (known && loudness.now > 1e-4f) loudness.now else rms(pcm); forceAt = now
                     }
                     if (sound && !byMic) spectrum.hear(pcm, open.samplingRate / 1000, span, if (known) loudness.now else 0f)
                     if (now - quietAt > (if (proven) 1200 else 400L + 300 * min(tries, 9))) { shut(v); v = null; tries++; quietAt = now }
@@ -158,6 +164,8 @@ class Beat(private val ctx: Context) {
                     System.arraycopy(piece, 0, sound, sound.size - n, n)
                     if (SystemClock.uptimeMillis() - max(directAt, since) < 1000) continue // výstup zase předává zvuk, krátká mezera nevadí
                     source(true)
+                    val power = rms(sound)
+                    if (power * 32768 >= Spectrum.SILENT) { force = power; forceAt = SystemClock.uptimeMillis() }
                     spectrum.listen(sound, m.sampleRate, n / m.sampleRate.toFloat())
                     if (!spectrum.heard) room = if (Build.VERSION.SDK_INT >= 29 && m.activeRecordingConfiguration?.isClientSilenced == true) "MT" else "M0"
                 } catch (e: Exception) {
@@ -182,6 +190,19 @@ class Beat(private val ctx: Context) {
             return m
         }
     }
+
+    private fun rms(pcm: ByteArray): Float { var sum = 0f; for (b in pcm) { val v = ((b.toInt() and 255) - 128) / 128f; sum += v * v }; return sqrt(sum / pcm.size) }
+    private fun rms(pcm: ShortArray): Float {
+        var shift = 0f; for (v in pcm) shift += v
+        shift /= pcm.size
+        var sum = 0f; for (v in pcm) { val d = (v - shift) / 32768f; sum += d * d }
+        return sqrt(sum / pcm.size)
+    }
+
+    /** Skutečně naměřená síla zvuku pro zkoušku, bez zvuku 0. */
+    val raw get() = if (playing && SystemClock.uptimeMillis() - forceAt < 150) force else 0f
+    /** Zvuk se zkouší číst. */
+    val reads get() = readers.any { it.run }
 
     private fun rest(time: Long) = Thread.sleep(time)
 

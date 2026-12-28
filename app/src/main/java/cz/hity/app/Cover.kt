@@ -232,7 +232,7 @@ object Cover {
             setBackgroundColor(0xB0070812.toInt())
             visibility = View.GONE
             setOnClickListener { resume() }
-            val list = column(ctx).apply { setPadding(ctx.dp(20), ctx.dp(20), ctx.dp(20), ctx.dp(20)); background = ctx.glass(0xF01B1F3B.toInt()); isClickable = true }
+            val list = column(ctx).apply { setPadding(ctx.dp(16), ctx.dp(12), ctx.dp(16), ctx.dp(12)); background = ctx.glass(0xF01B1F3B.toInt()); isClickable = true }
             val top = LinearLayout(ctx).apply { isBaselineAligned = false }
             top.addView(ctx.button("Pokračovat", YELLOW, INK) { resume() }, share(0).apply { height = ctx.dp(60) })
             if (table.bonus) {
@@ -261,10 +261,11 @@ object Cover {
                 p.screenOrientation = position(ctx, facing)
                 ctx.getSystemService(WindowManager::class.java).updateViewLayout(root, p)
             }
-            listOf(scenes, lights, turn, part, ctx.button("Zobrazit přehrávač", 0, CREAM) { hide(ctx) }, ctx.button("Ukončit hru", 0, CREAM) { end() }).chunked(2).forEach { part ->
+            val probe = switch({ if (board.probe != null) "Ukončit zkoušku zvuku" else "Zkouška zvuku" }) { board.probe(board.probe == null); pill.visibility = View.GONE; resume() }
+            listOf(scenes, lights, turn, part, probe, ctx.button("Zobrazit přehrávač", 0, CREAM) { hide(ctx) }, ctx.button("Ukončit hru", 0, CREAM) { end() }).chunked(2).forEach { part ->
                 val row = LinearLayout(ctx).apply { isBaselineAligned = false }
-                part.forEachIndexed { i, b -> b.textSize = 15f; row.addView(b, share(if (i == 0) 0 else ctx.dp(12)).apply { height = ctx.dp(64) }) }
-                list.addView(row, wide(ctx.dp(12)))
+                part.forEachIndexed { i, b -> b.textSize = 15f; b.minHeight = 0; b.setPadding(ctx.dp(8), 0, ctx.dp(8), 0); row.addView(b, share(if (i == 0) 0 else ctx.dp(12)).apply { height = ctx.dp(52) }) }
+                list.addView(row, wide(ctx.dp(8)))
             }
             addView(list, FrameLayout.LayoutParams(ctx.dp(350), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         }
