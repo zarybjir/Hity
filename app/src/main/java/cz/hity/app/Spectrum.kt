@@ -61,6 +61,7 @@ class Spectrum {
     private var age = 0f // jak dlouho se skladba poslouchá, na začátku se měřítko učí rychleji
     private var sinceHeard = 10f
     private var pending = 0f
+    private var still = 0f // kolik z toho bylo úplné ticho, které už údery dostaly
     private var time = 0f
 
     /** Zvuk se opravdu čte. */
@@ -95,6 +96,9 @@ class Spectrum {
         read(narrow, rate, span, rms / 32768)
     }
 
+    /** Síla hlubokých tónů a melodie pro zkoušku, 0 až 1. */
+    fun tone(low: Boolean): Float { val r = if (low) 2..12 else 27..46; var s = 0f; for (b in r) s += bands[b]; return (s / (r.last - r.first + 1)).coerceIn(0f, 1f) }
+
     /** Nová skladba: měřítko se naučí znovu. */
     @Synchronized fun reset() { age = 0f; top = QUIET; most = 0f; drums.reset() }
 
@@ -103,7 +107,8 @@ class Spectrum {
      * [strength] je skutečná síla zvuku, když ji telefon zná, jinak 0.
      */
     @Synchronized fun hear(pcm: ByteArray, rate: Int, span: Float, strength: Float = 0f) {
-        if (!pcm.contentEquals(last)) join(pcm, rate, pending + span)
+        if (!pcm.contentEquals(last)) join(pcm, rate, pending + span - still)
+        else if (pcm.all { it.toInt() == -128 }) { repeat((span * rate).toInt()) { strike(0f, rate) }; still += span }
         read(pcm, rate, span, strength)
     }
 
@@ -135,6 +140,7 @@ class Spectrum {
         if (pcm.contentEquals(last)) return // telefon ještě nemá nový zvuk
         val dt = min(pending, 0.2f)
         pending = 0f
+        still = 0f
         if (last.size != pcm.size) last = ByteArray(pcm.size)
         pcm.copyInto(last)
         val n = pcm.size.takeHighestOneBit()

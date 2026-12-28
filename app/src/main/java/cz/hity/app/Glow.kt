@@ -49,6 +49,13 @@ class Beat(private val ctx: Context) {
     @Volatile private var forceAt = -10_000L
     @Volatile private var output = "V0" // poslední potíž přímého čtení a mikrofonu
     @Volatile private var room = "M0"
+    @Volatile private var patience = 1200 // po jak dlouhém tichu v ms se hledá jiná cesta
+    private val prefs = ctx.getSharedPreferences("nastaveni", Context.MODE_PRIVATE)
+
+    /** O kolik ms se obraz zdrží. Telefon předává zvuk dřív, než vyjde z reproduktoru. Hodnotu upřesní testovací skladba. */
+    @Volatile var delay = prefs.getInt(DELAY, 20)
+        set(v) { field = v.coerceIn(0, 250); prefs.edit().putInt(DELAY, field).apply() }
+
     private var silentSince = 0L
     private var checkedAt = 0L
     private var music = false
@@ -70,6 +77,9 @@ class Beat(private val ctx: Context) {
         spectrum.tune(mic)
     }
 
+    /** Přečtený kousek zvuku, který čeká, až bude slyšet. */
+    private class Slice(var pcm: ByteArray) { var at = 0L; var rate = 0; var span = 0f; var force = 0f }
+
     /**
      * Výstup telefonu. Čtečka zůstává na výstupu, který byl běžný při jejím otevření. Přehrávač ale může hrát na jiném a při
      * každé skladbě ho změnit, proto se po chvíli ticha otevře znovu. Zesílený zvuk má každý kousek stejně silný.
@@ -86,6 +96,9 @@ class Beat(private val ctx: Context) {
             var old = ByteArray(0)
             var tries = 0
             var proven = false // tahle skladba už byla slyšet
+            val waiting = ArrayDeque<Slice>()
+            val spare = ArrayDeque<Slice>()
+            var skipped = 0f // čas čtení, která se nepoužila
             var quietAt = 0L
             var last = SystemClock.elapsedRealtimeNanos()
             var checkedAt = 0L
@@ -94,13 +107,13 @@ class Beat(private val ctx: Context) {
                 if (now - checkedAt > 100) {
                     checkedAt = now
                     val active = audio.isMusicActive
-                    if (active && !playing) { since = now; quietAt = now; tries = 0; proven = false }
+                    if (active && !playing) { since = now; quietAt = now; tries = 0; proven = false; patience = 1200 }
                     playing = active
                 }
                 val nano = SystemClock.elapsedRealtimeNanos()
                 val span = ((nano - last) / 1e9f).coerceAtMost(0.2f)
                 last = nano
-                if (!playing) { rest(50); continue }
+                if (!playing) { spare += waiting; waiting.clear(); rest(50); continue }
                 try {
                     val open = v ?: Visualizer(0).also { new ->
                         v = new
@@ -121,17 +134,30 @@ class Beat(private val ctx: Context) {
                         if (open.setScalingMode(mode) == Visualizer.SUCCESS) { plain = !plain; mixed = now + 300 }
                     }
                     // Po přesunu hudby na jiný výstup se ještě chvíli vrací poslední kousek, ten se nepočítá.
-                    val sound = open.getWaveForm(pcm) == Visualizer.SUCCESS && pcm.any { abs((it.toInt() and 255) - 128) > (if (plain) 0 else 2) }
+                    val read = open.getWaveForm(pcm) == Visualizer.SUCCESS
+                    val sound = read && pcm.any { abs((it.toInt() and 255) - 128) > (if (plain) 0 else 2) }
                     if (sound && !pcm.contentEquals(old)) {
                         pcm.copyInto(old)
                         if (now - directAt > 600) directFrom = now
-                        directAt = now; quietAt = now; tries = 0; proven = true
+                        directAt = now; quietAt = now; tries = 0; proven = true; patience = 2500
                         source(false)
-                        force = if (plain || !known) rms(pcm) else usual; forceAt = now
                     }
-                    if (mixed > 0 && now > mixed) { mixed = 0; spectrum.tune(false) }
-                    if (sound && !byMic && mixed == 0L) spectrum.hear(pcm, open.samplingRate / 1000, span, if (plain) rms(pcm) else usual)
-                    if (now - quietAt > (if (proven) 1200 else 400L + 300 * min(tries, 9))) { shut(v); v = null; tries++; quietAt = now }
+                    if (mixed > 0 && now > mixed) { mixed = 0; spare += waiting; waiting.clear(); spectrum.tune(false) }
+                    skipped += span
+                    if (!byMic && mixed == 0L && (sound || read && pcm.all { it == ZERO })) {
+                        val s = spare.removeFirstOrNull()?.takeIf { it.pcm.size == pcm.size } ?: Slice(ByteArray(pcm.size))
+                        pcm.copyInto(s.pcm); s.at = now; s.rate = open.samplingRate / 1000; s.span = skipped
+                        s.force = if (!sound) 0f else if (plain || !known) rms(pcm) else usual
+                        waiting += s
+                        skipped = 0f
+                    }
+                    while (waiting.isNotEmpty() && now - waiting.first().at >= delay) {
+                        val s = waiting.removeFirst()
+                        spectrum.hear(s.pcm, s.rate, s.span, s.force)
+                        if (s.force > 0) { force = s.force; forceAt = now }
+                        spare += s
+                    }
+                    if (now - quietAt > (if (proven) patience.toLong() else 400L + 300 * min(tries, 9))) { shut(v); v = null; tries++; quietAt = now }
                 } catch (e: Exception) {
                     if (output != "V!") Log.w("Hity", "Výstup zvuku nejde číst", e)
                     output = "V!"
@@ -156,7 +182,7 @@ class Beat(private val ctx: Context) {
                 val now = SystemClock.uptimeMillis()
                 val quiet = now - max(directAt, since) // jak dlouho hudba hraje a výstup mlčí
                 val steady = now - directAt < 600 && now - directFrom > 2000
-                if (!playing || !Listening.running || (if (mic == null) quiet < 1200 else steady)) {
+                if (!playing || !Listening.running || (if (mic == null) quiet < patience else steady)) {
                     mic?.let(::shut); mic = null
                     rest(50); continue
                 }
@@ -247,6 +273,10 @@ class Beat(private val ctx: Context) {
 
     companion object {
         const val ON = "svetla"
+        private const val DELAY = "zpozdeni"
+        private const val ZERO: Byte = -128 // ticho je uprostřed rozsahu
+        /** Za jak dlouho se zachycený úder objeví na displeji, v sekundách. */
+        const val SCREEN = 0.04f
 
         fun set(ctx: Context, on: Boolean) = ctx.getSharedPreferences("nastaveni", Context.MODE_PRIVATE).edit().putBoolean(ON, on).apply()
         fun permitted(ctx: Context) = ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED

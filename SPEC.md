@@ -57,6 +57,7 @@ Automatické rozpoznání řečené odpovědi, iPhone, přihlášení ke Spotify
 - 2026-12-28: na telefonu uživatele údery neseděly s hudbou. Hledají se nově podle vzestupu proti obvyklé síle každého kmitočtu a podle rytmu skladby. Kopák a tóny basy se spolehlivě odlišit nedají, světlo se proto jmenuje basy.
 - 2026-12-28: čísla kartiček jsou zamíchaná a uložená v seznamu, aby neprozradila rok a po přidání skladeb se neměnila.
 - 2026-12-28: hra na obrazovce běží v okně nad přehrávačem, protože odkaz přehrávač vždy přenese do popředí. Rozehraná hra se neukládá, po ukončení procesu aplikace zaniká.
+- 2026-12-28: podle zkoušky na telefonu uživatele údery předbíhaly zvuk o 75 ms. Obraz se proto zdržuje, přesnou hodnotu si aplikace změří testovací skladbou. Zkouška ukazuje i melodii a znějící basu, dřív u nich nesvítilo nic. Krátké ticho ve skladbě už nepřepíná čtení na mikrofon.
 
 ## Později
 - Jména hráčů, výběr podle počtu zhlédnutí, bodování, verze pro iPhone.

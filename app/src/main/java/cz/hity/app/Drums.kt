@@ -31,16 +31,19 @@ class Drums {
     private var loud = 0f
     private var count = 0
     private val rise = Array(3) { FloatArray(LONG) } // vzestup v pásmu kopáku, virblu a činelu po [hop]
+    private val middle = FloatArray(LONG) // vzestup ve středech, činel tam nezní
     private val mean = FloatArray(3)
     private val top = FloatArray(3)
     private val since = IntArray(3) { 100 }
     private val pulse = FloatArray(LONG) // vzestup pro rytmus
     private val sum = FloatArray(LONG) // nejlepší řada dob končící v daném okamžiku
+    private var held = 0f // činel počká 30 ms, jestli to není virbl
+    private var late = 0
     private var period = 0 // délka doby v setinách sekundy, 0 bez zřetelného rytmu
 
     fun reset() {
-        (listOf(usual, mean, top, pulse, sum, fresh) + past + rise).forEach { it.fill(0f) }
-        loud = 0f; count = 0; period = 0
+        (listOf(usual, mean, top, pulse, sum, fresh, middle) + past + rise).forEach { it.fill(0f) }
+        loud = 0f; count = 0; period = 0; late = 0
     }
 
     /** Další vzorek souvislého zvuku. Vrací true jednou za setinu sekundy, kdy se zvuk rozebral. */
@@ -60,13 +63,17 @@ class Drums {
         val width = rate / N.toFloat()
         var most = 0f
         for (i in 1 until N / 2) { re[i] = hypot(re[i], im[i]); most = max(most, re[i]) }
-        loud = max(most, loud * FORGET)
+        val silent = most < SILENT // v tichu se nic nezapomíná, jinak by první zvuk po pauze vypadal jako úder všeho
+        val forget = if (silent) 1f else FORGET
+        loud = max(most, loud * forget)
         val now = past[count % 3]; val old = past[(count + 1) % 3] // před 20 ms
+        var body = 0f; var wide = 0
         val up = FloatArray(3); val size = FloatArray(3)
         for (i in 1 until N / 2) {
-            usual[i] = max(max(re[i], loud * FLOOR), usual[i] * FORGET)
+            usual[i] = max(max(re[i], loud * FLOOR), usual[i] * forget)
             now[i] = if (usual[i] > 0) re[i] / usual[i] else 0f
             val f = i * width
+            if (f > 300 && f < 3000) { body += min(max(0f, now[i] - old[i]), ENOUGH) / ENOUGH; wide++ }
             for (g in 0 until 3) if (f > FROM[g] && f < TO[g]) {
                 // U kopáku rozhoduje energie, u virblu a činelu to, že zazní skoro všechny kmitočty najednou. Zpěv rozezní jen některé.
                 up[g] += if (g == 0) max(0f, now[i] * now[i] - old[i] * old[i]) else min(max(0f, now[i] - old[i]), ENOUGH) / ENOUGH
@@ -75,6 +82,7 @@ class Drums {
         }
         count++
         val t = count % LONG
+        middle[t] = body / max(1, wide)
         for (g in 0 until 3) rise[g][t] = if (size[g] > 0) up[g] / size[g] else 0f
         pulse[t] = rise[0][t] + 0.6f * rise[1][t] + 0.2f * rise[2][t]
         rhythm(t)
@@ -83,11 +91,13 @@ class Drums {
             val r = rise[g]
             val v = r[(t + LONG - 1) % LONG]
             var peak = v >= r[t]; for (k in 2..4) if (r[(t + LONG - k) % LONG] > v) peak = false
-            top[g] = max(top[g] * 0.997f, v)
-            mean[g] += (v - mean[g]) * 0.01f
+            top[g] = max(if (silent) top[g] else top[g] * 0.997f, v)
+            if (!silent) mean[g] += (v - mean[g]) * 0.01f
             val need = max(LEAST[g], max(mean[g] * OVER, top[g] * SHARE[g])) * (if (g == 0) expect(t) else 1f)
-            if (g == 2 && since[1] < 15) continue // vysoké tóny patří k virblu
-            if (peak && v > need && since[g] > REST[g] && count > 12) { fresh[g] = min(1f, 0.5f + 0.5f * v / max(top[g], 0.01f)); since[g] = 0 }
+            if (g == 2 && since[1] < 15) { late = 0; continue } // vysoké tóny patří k virblu
+            if (g == 2 && late > 0 && --late == 0) fresh[2] = held
+            if (g == 1 && (0..3).maxOf { middle[(t + LONG - it) % LONG] } < BODY) continue // jen vysoké tóny, to je činel
+            if (peak && v > need && since[g] > REST[g] && count > 12) { val f = min(1f, 0.5f + 0.5f * v / max(top[g], 0.01f)); since[g] = 0; if (g == 2) { held = f; late = 3 } else fresh[g] = f }
         }
     }
 
@@ -128,6 +138,8 @@ class Drums {
         private val LEAST = floatArrayOf(0.053f, 0.65f, 0.38f)
         private const val OVER = 1.38f
         private val SHARE = floatArrayOf(0.61f, 0.92f, 0.32f)
+        private const val BODY = 0.12f
+        private const val SILENT = 0.2f
         private const val ON = 1.1f
         private const val OFF = 1.46f
         private val REST = intArrayOf(16, 14, 7)
