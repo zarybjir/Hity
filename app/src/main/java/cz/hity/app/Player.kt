@@ -92,6 +92,11 @@ object Player {
         Cover.say("")
         val player = players(ctx).firstOrNull { link(it, song, false) != null || canSearch(it, song) }
             ?: return Cover.say("Tuto skladbu nejde v nainstalovaných přehrávačích pustit.")
+        Cover.covered { launch(ctx, player, song) }
+    }
+
+    /** Čas na spuštění skladby se počítá až od otevření přehrávače. */
+    private fun launch(ctx: Context, player: String, song: Song) {
         val link = link(player, song, part(ctx))
         if (link == null) search(ctx, player, song) else open(ctx, player, Intent(Intent.ACTION_VIEW, Uri.parse(link))
             .putExtra(Intent.EXTRA_REFERRER, Uri.parse("android-app://${ctx.packageName}")))
@@ -115,7 +120,7 @@ object Player {
     }
 
     private fun open(ctx: Context, player: String, intent: Intent) {
-        runCatching { ctx.startActivity(intent.setPackage(player).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        runCatching { ctx.startActivity(intent.setPackage(player).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)) }
             .onFailure { Cover.say("Přehrávač se nepodařilo otevřít.") }
     }
 }

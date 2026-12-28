@@ -51,7 +51,8 @@ Automatické rozpoznání řečené odpovědi, iPhone, přihlášení ke Spotify
 
 - 2026-12-28: světla čtou společný zvukový výstup (Visualizer, oprávnění k mikrofonu, volitelné). Bez něj se obraz jen klidně vlní. Nálada vychází z žánru, sada barev z ID skladby, aby neprozradila rok ani původ.
 - 2026-12-28: vizualizace počítá grafický čip (OpenGL ES 3, shadery v `assets/sceny`) místo kreslení na plátno. Android při čtení zvuku každý kousek zesílí naplno a údery v něm zaniknou, režim bez zesílení je zase při běžné hlasitosti telefonu příliš slabý. Skutečná síla se proto dopočítává z měření hlasitosti, které je přesné vždy.
-- 2026-12-28: na telefonu uživatele společný výstup zvuku nic nevracel. Když mlčí, aplikace během hry poslouchá hudbu z reproduktoru mikrofonem, k tomu běží služba s oznámením. Zvuk se jen rozebere v paměti, neukládá se ani neodesílá. Se sluchátky mikrofon hudbu neslyší. Když selžou obě cesty, stůl ukáže krátký kód.
+- 2026-12-28: na telefonu uživatele společný výstup zvuku chvílemi nic nevracel, čtečka se proto při tichu rychle otevírá znovu. Než se ozve, aplikace během hry poslouchá hudbu z reproduktoru mikrofonem, k tomu běží služba s oznámením. Zvuk se jen rozebere v paměti, neukládá se ani neodesílá. Se sluchátky mikrofon hudbu neslyší. Když selžou obě cesty, stůl ukáže krátký kód.
+- 2026-12-28: přehrávač se otevírá až pod hotové a otočené okno hry, jinak na začátku hry probliknul.
 - 2026-12-28: čísla kartiček jsou zamíchaná a uložená v seznamu, aby neprozradila rok a po přidání skladeb se neměnila.
 - 2026-12-28: hra na obrazovce běží v okně nad přehrávačem, protože odkaz přehrávač vždy přenese do popředí. Rozehraná hra se neukládá, po ukončení procesu aplikace zaniká.
 

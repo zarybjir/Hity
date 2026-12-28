@@ -14,6 +14,7 @@ import android.hardware.SensorManager
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
@@ -37,6 +38,8 @@ object Cover {
     private var hint = ""
     private var flip: SensorEventListener? = null
     private val main = Handler(Looper.getMainLooper())
+    private val opening = Handler(Looper.getMainLooper())
+    private var settled = false
 
     fun allowed(ctx: Context) = Settings.canDrawOverlays(ctx)
 
@@ -349,9 +352,37 @@ object Cover {
             PixelFormat.OPAQUE)
         p.screenOrientation = position
         p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        box.setBackgroundColor(0xFF070812.toInt()) // nic pod oknem nesmí prosvítat ani při otáčení
         ctx.getSystemService(WindowManager::class.java).addView(box, p)
         view = box
+        settled = false
         Listening.start(ctx)
+    }
+
+    /**
+     * Přehrávač se smí otevřít až pod hotové okno. Dokud se stůl otáčí na šířku, nezakrývá celou obrazovku a přehrávač by pod ním
+     * probliknul. Čeká se, až má okno správnou polohu a chvíli se nemění, nejdéle dvě a půl vteřiny.
+     */
+    fun covered(action: () -> Unit) {
+        opening.removeCallbacksAndMessages(null)
+        if (view == null || settled) return action()
+        var still = 0; var size = 0 to 0; val limit = SystemClock.uptimeMillis() + 2500
+        opening.post(object : Runnable {
+            override fun run() {
+                val v = view ?: return // hra mezitím skončila
+                val now = v.width to v.height
+                val right = when ((v.layoutParams as WindowManager.LayoutParams).screenOrientation) {
+                    ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE -> now.first > now.second
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT -> now.second > now.first
+                    else -> now.first > 0
+                }
+                still = if (right && now == size) still + 1 else 0
+                size = now
+                if (still < 6 && SystemClock.uptimeMillis() < limit) { opening.postDelayed(this, 50); return }
+                settled = true
+                action()
+            }
+        })
     }
 
     /** Okno zmizí až v MainActivity, aby mezitím nebyl vidět přehrávač. */
@@ -364,6 +395,7 @@ object Cover {
     fun hide(ctx: Context) {
         view?.let { ctx.applicationContext.getSystemService(WindowManager::class.java).removeView(it); Listening.stop(ctx) }
         view = null
+        opening.removeCallbacksAndMessages(null)
         note = null
         hint = ""
         main.removeCallbacksAndMessages(null)
