@@ -25,9 +25,9 @@ import android.util.Log
 import android.view.View
 import android.widget.FrameLayout
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
@@ -72,16 +72,14 @@ class Beat(private val ctx: Context) {
 
     /**
      * Výstup telefonu. Čtečka zůstává na výstupu, který byl běžný při jejím otevření. Přehrávač ale může hrát na jiném a při
-     * každé skladbě ho změnit, proto se po chvíli ticha otevře znovu. Android každý kousek zesílí naplno, takže v něm údery
-     * zanikají. Skutečnou sílu doplňuje jeho měření hlasitosti, které je přesné i při ztlumeném telefonu.
+     * každé skladbě ho změnit, proto se po chvíli ticha otevře znovu. Zesílený zvuk má každý kousek stejně silný.
      */
     private inner class Direct(before: Reader?) : Reader(before) {
         override fun listen() {
-            // Zvuk se míchá po celých násobcích výstupního bloku, nejméně po 20 ms.
-            val block = (audio.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toFloatOrNull() ?: 960f) / (audio.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toFloatOrNull() ?: 48000f)
-            val piece = if (block > 0) block * ceil(0.02f / block) else 0.02f
             val measured = Visualizer.MeasurementPeakRms()
-            var loudness = Loudness(piece)
+            var loudAt = 0L
+            var mixed = 0L // do kdy se ještě vrací zvuk čtený předchozím způsobem
+            var plain = false // zvuk tak, jak hraje, bez zesílení
             var v: Visualizer? = null
             var exact = false
             var pcm = ByteArray(0)
@@ -111,21 +109,28 @@ class Beat(private val ctx: Context) {
                         exact = runCatching { new.setMeasurementMode(Visualizer.MEASUREMENT_MODE_PEAK_RMS) == Visualizer.SUCCESS }.getOrDefault(false)
                         check(new.setEnabled(true) == Visualizer.SUCCESS)
                         pcm = ByteArray(new.captureSize); old = ByteArray(new.captureSize)
-                        loudness = Loudness(piece)
+                        if (plain) plain = new.setScalingMode(Visualizer.SCALING_MODE_AS_PLAYED) == Visualizer.SUCCESS
                         output = "V0"
                     }
                     val known = exact && open.getMeasurementPeakRms(measured) == Visualizer.SUCCESS
-                    if (known) loudness.measure(measured.mRms, measured.mPeak, span)
+                    // Nahlas se čte přímo to, co hraje. Potichu by z osmi bitů nic nezbylo, tam zůstává zesílený zvuk a průměrná síla.
+                    val usual = if (known) 10f.pow(measured.mRms / 2000f) else 0f
+                    if (!plain || usual > 0.008f) loudAt = now // krátká pauza ve skladbě není důvod ke změně
+                    if (known && if (plain) now - loudAt > 4000 else usual > 0.012f) {
+                        val mode = if (plain) Visualizer.SCALING_MODE_NORMALIZED else Visualizer.SCALING_MODE_AS_PLAYED
+                        if (open.setScalingMode(mode) == Visualizer.SUCCESS) { plain = !plain; mixed = now + 300 }
+                    }
                     // Po přesunu hudby na jiný výstup se ještě chvíli vrací poslední kousek, ten se nepočítá.
-                    val sound = open.getWaveForm(pcm) == Visualizer.SUCCESS && pcm.any { abs((it.toInt() and 255) - 128) > 2 }
+                    val sound = open.getWaveForm(pcm) == Visualizer.SUCCESS && pcm.any { abs((it.toInt() and 255) - 128) > (if (plain) 0 else 2) }
                     if (sound && !pcm.contentEquals(old)) {
                         pcm.copyInto(old)
                         if (now - directAt > 600) directFrom = now
                         directAt = now; quietAt = now; tries = 0; proven = true
                         source(false)
-                        force = if (known && loudness.now > 1e-4f) loudness.now else rms(pcm); forceAt = now
+                        force = if (plain || !known) rms(pcm) else usual; forceAt = now
                     }
-                    if (sound && !byMic) spectrum.hear(pcm, open.samplingRate / 1000, span, if (known) loudness.now else 0f)
+                    if (mixed > 0 && now > mixed) { mixed = 0; spectrum.tune(false) }
+                    if (sound && !byMic && mixed == 0L) spectrum.hear(pcm, open.samplingRate / 1000, span, if (plain) rms(pcm) else usual)
                     if (now - quietAt > (if (proven) 1200 else 400L + 300 * min(tries, 9))) { shut(v); v = null; tries++; quietAt = now }
                 } catch (e: Exception) {
                     if (output != "V!") Log.w("Hity", "Výstup zvuku nejde číst", e)

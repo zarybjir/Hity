@@ -53,7 +53,8 @@ Automatické rozpoznání řečené odpovědi, iPhone, přihlášení ke Spotify
 - 2026-12-28: vizualizace počítá grafický čip (OpenGL ES 3, shadery v `assets/sceny`) místo kreslení na plátno. Android při čtení zvuku každý kousek zesílí naplno a údery v něm zaniknou, režim bez zesílení je zase při běžné hlasitosti telefonu příliš slabý. Skutečná síla se proto dopočítává z měření hlasitosti, které je přesné vždy.
 - 2026-12-28: na telefonu uživatele společný výstup zvuku chvílemi nic nevracel, čtečka se proto při tichu rychle otevírá znovu. Než se ozve, aplikace během hry poslouchá hudbu z reproduktoru mikrofonem, k tomu běží služba s oznámením. Zvuk se jen rozebere v paměti, neukládá se ani neodesílá. Se sluchátky mikrofon hudbu neslyší. Když selžou obě cesty, stůl ukáže krátký kód.
 - 2026-12-28: přehrávač se otevírá až pod hotové a otočené okno hry, jinak na začátku hry probliknul.
-- 2026-12-28: na přání uživatele je pod Pauzou Zkouška zvuku. Místo vizualizace ukazuje naměřenou hlasitost a údery, při pauze se vlna srovná. Odliší tak chybu čtení zvuku od slabé reakce vizualizace.
+- 2026-12-28: na přání uživatele je pod Pauzou Zkouška zvuku. Místo vizualizace ukazuje zachycené údery basů, virblu a činelu a hlasitost. Testovací skladba hraje nástroje zvlášť a potom všechny najednou a počítá zachycené údery. Odliší to chybu čtení zvuku od slabé reakce vizualizace.
+- 2026-12-28: na telefonu uživatele údery neseděly s hudbou. Hledají se nově podle vzestupu proti obvyklé síle každého kmitočtu a podle rytmu skladby. Kopák a tóny basy se spolehlivě odlišit nedají, světlo se proto jmenuje basy.
 - 2026-12-28: čísla kartiček jsou zamíchaná a uložená v seznamu, aby neprozradila rok a po přidání skladeb se neměnila.
 - 2026-12-28: hra na obrazovce běží v okně nad přehrávačem, protože odkaz přehrávač vždy přenese do popředí. Rozehraná hra se neukládá, po ukončení procesu aplikace zaniká.
 

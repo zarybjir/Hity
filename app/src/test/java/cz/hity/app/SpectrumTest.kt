@@ -84,19 +84,4 @@ class SpectrumTest {
         assertTrue(!still.heard && still.hits == 0)
         assertTrue(!room(5) { 30 * (noise.nextFloat() - 0.5f) }.heard)
     }
-
-    @Test fun `sila se dopocita z prumeru`() {
-        val noise = Random(7)
-        val real = List(400) { 0.02f + 0.3f * exp(-0.3f * (it % 23)) + 0.02f * noise.nextFloat() } // úder každých 23 kousků
-        for (quiet in listOf(1f, 0.003f)) { // na hlasitosti telefonu nezáleží
-            val l = Loudness(0.02f)
-            val off = ArrayList<Float>()
-            for (i in real.indices) {
-                val mean = (maxOf(0, i - Loudness.WINDOW + 1)..i).map { real[it] * real[it] * quiet * quiet }.average()
-                repeat(2) { l.measure((1000 * log10(mean)).toInt(), 0, 0.01f) }
-                if (i > 150 && real[i] > 0.1f) off += abs(l.now / quiet - real[i]) / real[i]
-            }
-            assertTrue("odchylka ${off.average()}, nejvíc ${off.max()}", off.average() < 0.15)
-        }
-    }
 }

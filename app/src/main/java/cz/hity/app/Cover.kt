@@ -221,9 +221,10 @@ object Cover {
         lateinit var menu: FrameLayout
         val names = mutableListOf<() -> Unit>()
         fun resume() { menu.visibility = View.GONE; Player.resume(ctx) }
-        val start = ctx.round(false, "Pustit znovu") { play() }
+        val start = ctx.round(false, "Pustit znovu") { board.probe?.quiet(); play() }
         val pause = ctx.round(true, "Pauza a nabídka") {
             names.forEach { it() } // stav zvuku je potřeba zjistit ještě před pauzou
+            board.probe?.quiet()
             Player.stop(ctx)
             menu.getChildAt(0).rotation = if (facing && table.turn == 1) 180f else 0f
             menu.visibility = View.VISIBLE
@@ -262,7 +263,8 @@ object Cover {
                 ctx.getSystemService(WindowManager::class.java).updateViewLayout(root, p)
             }
             val probe = switch({ if (board.probe != null) "Ukončit zkoušku zvuku" else "Zkouška zvuku" }) { board.probe(board.probe == null); pill.visibility = View.GONE; resume() }
-            listOf(scenes, lights, turn, part, probe, ctx.button("Zobrazit přehrávač", 0, CREAM) { hide(ctx) }, ctx.button("Ukončit hru", 0, CREAM) { end() }).chunked(2).forEach { part ->
+            val tune = ctx.button("Testovací skladba", 0, CREAM) { menu.visibility = View.GONE; pill.visibility = View.GONE; board.tune() }
+            listOf(scenes, lights, turn, part, probe, tune, ctx.button("Zobrazit přehrávač", 0, CREAM) { hide(ctx) }, ctx.button("Ukončit hru", 0, CREAM) { end() }).chunked(2).forEach { part ->
                 val row = LinearLayout(ctx).apply { isBaselineAligned = false }
                 part.forEachIndexed { i, b -> b.textSize = 15f; b.minHeight = 0; b.setPadding(ctx.dp(8), 0, ctx.dp(8), 0); row.addView(b, share(if (i == 0) 0 else ctx.dp(12)).apply { height = ctx.dp(52) }) }
                 list.addView(row, wide(ctx.dp(8)))

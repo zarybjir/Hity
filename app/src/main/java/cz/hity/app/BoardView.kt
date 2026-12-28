@@ -11,6 +11,8 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.text.Layout
 import android.text.StaticLayout
@@ -77,7 +79,9 @@ class BoardView(context: Context, private val table: Table, private val facing: 
     /** Zkouška zvuku místo vizualizace, zapíná se v nabídce. */
     var probe: Probe? = null
         private set
-    fun probe(on: Boolean) { probe = if (on) Probe(context, stage.beat) else null }
+    fun probe(on: Boolean) { probe?.quiet(); probe = if (on) Probe(context, stage.beat) else null }
+    /** Zkouška s testovací skladbou, ve které hrají nástroje zvlášť. */
+    fun tune() { probe(true); probe?.tune() }
     private val rim = Rim(table, facing, resources.displayMetrics.density)
 
     /** Letící mince nebo světlo. Souřadnice jsou v obrazovce, [done] nastane po přistání. */
@@ -117,6 +121,12 @@ class BoardView(context: Context, private val table: Table, private val facing: 
     /** Po změně volby světel v nabídce. */
     fun relight() { stage.beat.stop(); stage.beat.start() }
 
+    /** Při otočení se stůl jen na okamžik vyjme a vrátí, testovací skladba hraje dál. */
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        Handler(Looper.getMainLooper()).postDelayed({ if (!isAttachedToWindow) probe?.quiet() }, 500)
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldW: Int, oldH: Int) {
         val dp = resources.displayMetrics.density
         val wide = w > h && !facing
@@ -140,6 +150,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
     /** Začátek tahu. */
     fun refresh(jump: Boolean = false) {
         if (width == 0) return
+        if (!jump) probe?.quiet()
         gapRow = -1
         open = 0f
         seats.forEach { deal(it, jump) }
