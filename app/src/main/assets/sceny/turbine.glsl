@@ -1,0 +1,9 @@
+// SVETLO
+// Turbína: pohled do nekonečného prstencového ekvalizéru. Každý prstenec je okamžik, který letí k divákovi.
+vec3 scene(vec2 p, vec2 uv) {
+  vec2 c0 = .05 * vec2(sin(uMove * .17), cos(uMove * .21)); vec2 q = p - c0; float r = length(q) + 1e-3, a = atan(q.y, q.x) / (2. * PI), L = log(r) * 2.7 - uMove * .42, ring = floor(L), fy = fract(L), dep = clamp((1.2 - log(r)) * .42, 0., 1.), age = clamp((.95 - log(r)) * .28, 0., 1.);
+  float dir = mod(ring, 2.) * 2. - 1., n = 24., s = (a + dir * .012 * uMove + ring * .031 + .02 * dir * uSpin) * n, id = mod(floor(s), n), fx = fract(s), u = abs(id / n * 2. - 1.), h = hash(vec2(id, ring)); float bars = 6., bx = fx * bars, bi = floor(bx), bf = abs(fract(bx) - .5), v = hist(clamp(.04 + .8 * u + .02 * bi, 0., 1.), age), top = .16 + .78 * v * (.75 + .25 * hash(vec2(bi + id * 7., ring)));
+  float aw = px() / r * n / 6.3 * bars, lw = px() / r * 2.7, bar = smoothstep(.36 + aw, .36 - aw, bf) * smoothstep(top + lw, top - lw, fy) * smoothstep(.05, .05 + lw * 2., fy); vec3 m = spec(a * 1. + ring * .13 + .1 * fy + uSeed * .137); m = mix(m, lamp(a * 2. + ring * .2) * 1.3, .35); vec3 c = uBase * uBase + m * .035;
+  c += m * bar * (.34 + 1.7 * v * v) * mix(1., .75, fy); c += (m * .6 + .35) * bar * smoothstep(.07 + lw, .0, abs(fy - top + .03)) * (.3 + 1.6 * v); float pane = step(.8, h) * smoothstep(.0, .08, min(fx, 1. - fx)) * smoothstep(.0, .1, min(fy, 1. - fy)); c += m * pane * (.15 + 2.2 * pow(band(fract(h * 17.) * .8), 2.)); float sp = step(.93, hash(vec2(id + 3., ring + 5.))); c += (m + .6) * sp * exp(-dot(vec2(fx - .5, fy - .5) * vec2(1.4, 1.), vec2(fx - .5, fy - .5)) * 9.) * uBlow.y * 1.5;
+  c *= .35 + .65 * smoothstep(.0, .03, min(fy, 1. - fy)); c *= smoothstep(.02, .3, r); c += vivid(.1) * shock(r, 1.1) * .5; c += (vivid(.0) * .7 + .3) * .008 / (r * r + .02) * (1. + 2. * uPart.x); return deep(c * .95);
+}

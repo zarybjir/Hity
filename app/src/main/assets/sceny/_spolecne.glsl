@@ -1,5 +1,5 @@
 #version 300 es
-precision highp float;
+precision highp float; precision highp int; precision highp sampler2D;
 // Společný základ scén. Scéna vrací barvu pro bod p: střed je skrytá kartička, jednotka kratší strana plochy, y nahoru.
 uniform sampler2D uAudio; // řádek je okamžik v čase: R pásma, G vlna, B špičky, A pomalá pásma
 uniform sampler2D uPrev;  // předchozí snímek
@@ -10,7 +10,10 @@ uniform vec3 uPart;       // basy, středy, výšky
 uniform vec3 uBlow;       // údery kopáku, virblu a činelu
 uniform vec4 uHits[8];    // poslední údery: stáří, síla, náhodné číslo, pořadí
 uniform vec3 uBase, uA, uB, uC, uD;
+uniform sampler2D uDye, uFlow; // barva a proud kapaliny
+#ifndef BODY
 out vec4 outColor;
+#endif
 const float PI = 3.14159265;
 
 float hash(float n) { return fract(sin(n * 12.9898 + 4.1) * 43758.5453); }
@@ -37,6 +40,8 @@ float edge(float d) { float w = px(); return smoothstep(w, -w, d); }           /
 vec3 prev(vec2 p) { return textureLod(uPrev, (p * min(uRes.x, uRes.y) + uCenter) / uRes, 0.).rgb; }
 float wide() { return uRes.x / min(uRes.x, uRes.y) * .5; }                     // poloviční šířka plochy
 vec3 hi() { return uDark > .5 ? mix(uD, vec3(1), .25) : vec3(1, .97, .9); }     // nejsvětlejší barva: slunce, dým, odlesky
+vec2 uv0(vec2 p) { return (p * min(uRes.x, uRes.y) + uCenter) / uRes; }          // z místa scény do obrázku
+vec2 span() { return uRes / min(uRes.x, uRes.y); }                             // rozměr plochy
 float tall() { return uRes.y / min(uRes.x, uRes.y) * .5; }                     // poloviční výška plochy
 float seg(vec2 p, vec2 a, vec2 b) { vec2 q = p - a, d = b - a; return length(q - d * clamp(dot(q, d) / dot(d, d), 0., 1.)); } // vzdálenost od úsečky
 float smin(float a, float b, float k) { float h = max(k - abs(a - b), 0.) / k; return min(a, b) - h * h * k * .25; }           // slití tvarů
@@ -45,11 +50,27 @@ float pitch(float age) { float s = .02, m = 0.; for (int i = 0; i < 9; i++) { fl
 // Svícení: barvy se sčítají jako světlo a nakonec se převedou jako na filmu, přepaly přejdou do bílé.
 vec3 lamp(float t) { t = fract(t) * 4.; float i = floor(t); vec3 c = mix(pick(i), pick(i + 1.), smoothstep(0., 1., t - i)); return c * c; } // plynulý kruh barev stolu
 vec3 film(vec3 c) { c = max(c + uBase * uBase, 0.); c = c * (2.51 * c + .03) / (c * (2.43 * c + .59) + .14); return pow(clamp(c, 0., 1.), vec3(.4545)); }
+vec3 spec(float t) { vec3 c = .5 + .5 * cos(2. * PI * (t + vec3(0, .33, .67))); return c * c; } // celá duha
+vec3 vivid(float t) { vec3 c = mix(spec(t + uSeed * .137), lamp(t) * 1.2, .3); return max(mix(vec3(dot(c, vec3(.33))), c, 1.4), 0.); } // duha přibarvená stolem
+vec3 neon(float t) { vec3 c = lamp(t + uSeed * .11); return max(mix(vec3(dot(c, vec3(.33))), c, 1.45), 0.) * 1.15; }                // sytější barvy stolu, když by duha neladila
+vec3 rich(vec3 c) { c = max(c, 0.); float m = max(c.r, max(c.g, c.b)) + 1e-4; return pow(clamp(mix(c / m, vec3(1), .85 * smoothstep(1.4, 7., m)) * (1. - exp(-1.35 * m)), 0., 1.), vec3(.56)); } // jako film, ale barvy zůstanou syté i v přepalu
+vec3 deep(vec3 c) { return pow(max(c, 0.), vec3(1.5)) * .85; } // světlo s hlubokými stíny
+vec3 dye(float t) { return pow(clamp(vivid(t), 0., 1.), vec3(.55)); }          // tatáž jako barva na papíře
+uint pcg(uint v) { v = v * 747796405u + 2891336453u; v = ((v >> ((v >> 28u) + 4u)) ^ v) * 277803737u; return (v >> 22u) ^ v; }
+vec3 rnd(float i) { uint a = pcg(uint(int(i))), b = pcg(a), c = pcg(b); return vec3(uvec3(a, b, c) >> 8u) / 16777216.; } // náhoda pro částici
+vec2 hash2(vec2 v) { return vec2(hash(v), hash(v + 17.3)); }
 float beatAt(vec2 p, float size) { float s = 0.; for (int i = 0; i < 8; i++) { vec4 h = uHits[i]; vec2 at = vec2((hash(h.z) * 2. - 1.) * wide(), (hash(h.z + 3.) * 2. - 1.) * tall()); s += h.y * exp(-h.x * 3.5) * smoothstep(0., .05, h.x) * exp(-dot(p - at, p - at) / (size * size)); } return s; } // záblesky úderů
 float shock(float r, float speed) { float s = 0.; for (int i = 0; i < 8; i++) { vec4 h = uHits[i]; float d = r - h.x * speed; s += h.y * exp(-d * d * 90.) * exp(-h.x * 1.6); } return s; } // kruhové vlny od kartičky
+vec3 glow(float t) { vec3 c = neon(t); return c * c * 1.6 + c * .25; }         // barva světla: hluboká a sytá
+#ifndef BODY
 vec3 scene(vec2 p, vec2 uv);
 void main() {
   vec2 p = (gl_FragCoord.xy - uCenter) / min(uRes.x, uRes.y);
+#ifdef LIGHT
+  outColor = vec4(min(max(scene(p, gl_FragCoord.xy / uRes), 0.), 60.), 1.); // světlo bez horní meze, na obrazovku ho převede _zare
+#else
   vec3 c = clamp(scene(p, gl_FragCoord.xy / uRes), 0., 1.);
   outColor = vec4(c + (hash(gl_FragCoord.xy) - .5) / 255., 1.); // zrno proti pruhům v přechodech
+#endif
 }
+#endif

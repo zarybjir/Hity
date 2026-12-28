@@ -103,6 +103,16 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
         private var h = 0
         private var now = 0 // do kterého obrazu se kreslilo naposledy
         private var shown: Play? = null
+        private var halo = 0
+        private var dots = 0 // program částic a jejich počet
+        private var amount = 0
+        private var ink = false // částice barvu ubírají jako na papíře
+        private var steps = IntArray(0) // kroky kapaliny
+        private var dry = 0f
+        private var fluid: Fluid? = null
+        private var shine: Canvas? = null
+        private var light = false // scéna počítá se světlem bez horní meze
+        private var wideLight = false
         private var old = Look.CALM.base
         private var fade = 0f
 
@@ -155,7 +165,10 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
             context = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0)
             window = EGL14.eglCreateWindowSurface(display, configs[0], surface, intArrayOf(EGL14.EGL_NONE), 0)
             check(EGL14.eglMakeCurrent(display, window, window, context)) { "EGL context" }
-            table = program(read("_slozeni"))
+            // Světlo s velkým rozsahem jasu umí skoro každý telefon, ostatní dostanou osmibitový obraz.
+            wideLight = glGetString(GL_EXTENSIONS).orEmpty().let { "EXT_color_buffer_half_float" in it || "EXT_color_buffer_float" in it }
+            table = program(read("_slozeni").replace("//PREVOD", read("_prevod")))
+            halo = program(read("_zare"))
             copy = program(COPY)
             glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
             audio = texture(ROWS, ROWS, GL_REPEAT, GL_LINEAR)
@@ -175,9 +188,9 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
 
         private fun read(name: String) = resources.assets.open("sceny/$name.glsl").bufferedReader().readText()
 
-        private fun program(fragment: String): Int {
+        private fun program(fragment: String, vertex: String = CORNERS): Int {
             val p = glCreateProgram()
-            for ((kind, text) in listOf(GL_VERTEX_SHADER to CORNERS, GL_FRAGMENT_SHADER to fragment)) {
+            for ((kind, text) in listOf(GL_VERTEX_SHADER to vertex, GL_FRAGMENT_SHADER to fragment)) {
                 val s = glCreateShader(kind)
                 glShaderSource(s, text)
                 glCompileShader(s)
@@ -194,11 +207,12 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
             return p
         }
 
-        private fun texture(w: Int, h: Int, wrap: Int, small: Int): Int {
+        private fun texture(w: Int, h: Int, wrap: Int, small: Int, deep: Boolean = false): Int {
             val id = IntArray(1)
             glGenTextures(1, id, 0)
             glBindTexture(GL_TEXTURE_2D, id[0])
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
+            if (deep) glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, w, h, 0, GL_RGBA, GL_HALF_FLOAT, null)
+            else glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, small)
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
@@ -211,7 +225,7 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
             val before = pictures.clone(); val gone = frames.clone(); val had = this.w > 0
             glGenFramebuffers(2, frames, 0)
             for (i in 0..1) {
-                pictures[i] = texture(w, h, GL_CLAMP_TO_EDGE, GL_LINEAR_MIPMAP_LINEAR)
+                pictures[i] = texture(w, h, GL_CLAMP_TO_EDGE, GL_LINEAR_MIPMAP_LINEAR, light && wideLight)
                 glGenerateMipmap(GL_TEXTURE_2D) // bez zmenšenin by se obraz četl jako černý
                 glBindFramebuffer(GL_FRAMEBUFFER, frames[i])
                 glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pictures[i], 0)
@@ -228,12 +242,64 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
                 glDeleteFramebuffers(2, gone, 0)
             } else clear()
             this.w = w; this.h = h
+            shine?.free(); shine = if (light) Canvas(max(8, w / 4), max(8, h / 4), wideLight) else null
         }
 
         private fun clear() {
             val c = play.look.base
-            glClearColor((c shr 16 and 255) / 255f, (c shr 8 and 255) / 255f, (c and 255) / 255f, 1f)
+            fun part(shift: Int) = ((c shr shift and 255) / 255f).let { if (light) it * it else it }
+            glClearColor(part(16), part(8), part(0), 1f)
             for (f in frames) { glBindFramebuffer(GL_FRAMEBUFFER, f); glClear(GL_COLOR_BUFFER_BIT) }
+        }
+
+        /** Obrázek, do kterého se dá kreslit. */
+        private inner class Canvas(val w: Int, val h: Int, deep: Boolean) {
+            val picture = texture(w, h, GL_CLAMP_TO_EDGE, GL_LINEAR, deep)
+            private val frame = IntArray(1)
+            init {
+                glGenFramebuffers(1, frame, 0)
+                glBindFramebuffer(GL_FRAMEBUFFER, frame[0])
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, picture, 0)
+                glClearColor(0f, 0f, 0f, 0f); glClear(GL_COLOR_BUFFER_BIT)
+            }
+            fun open() { glBindFramebuffer(GL_FRAMEBUFFER, frame[0]); glViewport(0, 0, w, h) }
+            fun free() { glDeleteTextures(1, intArrayOf(picture), 0); glDeleteFramebuffers(1, frame, 0) }
+        }
+
+        /** Proud, tlak a barva kapaliny. Čte se vždy první z dvojice a kreslí do druhé. */
+        private inner class Fluid(w: Int, h: Int) {
+            private val gw = 256; private val gh = (256f * h / w).toInt().coerceIn(48, 256); private val dw = min(w, 1024); private val dh = max(48, dw * h / w)
+            val flow = Array(2) { Canvas(gw, gh, true) }; val press = Array(2) { Canvas(gw, gh, true) }; val dye = Array(2) { Canvas(dw, dh, true) }
+            fun free() = (flow + press + dye).forEach { it.free() }
+        }
+
+        /** Rozdělí soubor scény na obraz, částice a kapalinu a všechno přeloží. */
+        private fun build(name: String) {
+            for (p in listOf(scene, dots) + steps.toList()) if (p != 0) glDeleteProgram(p)
+            scene = 0; dots = 0; steps = IntArray(0); amount = 0
+            places.clear()
+            val text = read(name); val was = light; val base = read("_spolecne")
+            light = LIGHT in text
+            fun kind(vararg names: String) = base.replaceFirst("\n", names.joinToString("", "\n") { "#define $it\n" })
+            val parts = Regex("(?m)^// (TELO|TOK) (.*)$").findAll(text).toList()
+            val body = { i: Int -> text.substring(parts[i].range.last + 1, parts.getOrNull(i + 1)?.range?.first ?: text.length) }
+            scene = program((if (light) kind("LIGHT") else base) + text.substring(0, parts.firstOrNull()?.range?.first ?: text.length))
+            parts.forEachIndexed { i, m ->
+                val set = m.groupValues[2].trim().split(' ')
+                if (m.groupValues[1] == "TELO") {
+                    amount = set[0].toInt(); ink = set.getOrNull(1) == "inkoust"
+                    dots = program(read("_tecka"), kind("BODY") + read("_telo") + body(i))
+                } else if (wideLight) {
+                    dry = set[0].toFloat()
+                    steps = IntArray(5) { k -> program(kind("BODY", "STEP $k", "WHIRL ${set[1]}") + "\nout vec4 outColor;\n" + body(i) + read("_tok")) }
+                }
+            }
+            check(wideLight || parts.none { it.groupValues[1] == "TOK" }) { "kapalina potřebuje světlo s velkým rozsahem" }
+            fluid?.free(); fluid = null
+            if (was != light) { // obraz jiného druhu se založí znovu
+                if (w > 0) { glDeleteTextures(2, pictures, 0); glDeleteFramebuffers(2, frames, 0); shine?.free(); shine = null }
+                w = 0; h = 0
+            }
         }
 
         private fun bind(unit: Int, id: Int) { glActiveTexture(GL_TEXTURE0 + unit); glBindTexture(GL_TEXTURE_2D, id) }
@@ -246,11 +312,9 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
             val scenes = prefs.getBoolean(SCENES, true) // vypnuté vizualizace nechají jen barvu stolu
             if (play !== shown) {
                 shown?.let { old = it.look.base }
-                if (scene != 0) glDeleteProgram(scene)
-                places.clear()
-                scene = try { program(read("_spolecne") + read(play.motif.file)) } catch (e: IllegalStateException) {
+                try { build(play.motif.file) } catch (e: IllegalStateException) {
                     Log.w("Hity", "Scéna ${play.motif} nejde přeložit", e) // grafika telefonu si s ní neporadí, náhradou je analyzátor
-                    program(read("_spolecne") + read(Motif.RING.file))
+                    build(Motif.HALO.file)
                 }
                 shown = play
                 fade = 0f
@@ -278,10 +342,20 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
                 paint(play, sound, s, bw, bh, dt)
             }
 
+            if (scenes) {
+                bind(0, pictures[now]); glGenerateMipmap(GL_TEXTURE_2D)
+                shine?.let { // záře se počítá ve čtvrtinové velikosti
+                    it.open(); glUseProgram(halo)
+                    glUniform1i(place(halo, "uScene"), 0); glUniform2f(place(halo, "uSize"), it.w.toFloat(), it.h.toFloat())
+                    glDrawArrays(GL_TRIANGLES, 0, 3)
+                    bind(1, it.picture); glActiveTexture(GL_TEXTURE0)
+                }
+            }
             glBindFramebuffer(GL_FRAMEBUFFER, 0)
             glViewport(0, 0, width, height)
             glUseProgram(table)
-            if (scenes) { bind(0, pictures[now]); glGenerateMipmap(GL_TEXTURE_2D) }
+            glUniform1f(place(table, "uLight"), if (light && scenes) 1f else 0f)
+            glUniform1i(place(table, "uGlow"), 1)
             glUniform1i(place(table, "uScene"), 0)
             glUniform2f(place(table, "uSize"), full.width(), full.height())
             glUniform4f(place(table, "uBox"), s.box.left, full.height() - s.box.bottom, s.box.left + bw, full.height() - s.box.bottom + bh)
@@ -329,25 +403,47 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
         }
 
         private fun paint(play: Play, sound: Spectrum, s: Space, bw: Float, bh: Float, dt: Float) {
-            glBindFramebuffer(GL_FRAMEBUFFER, frames[1 - now])
-            glViewport(0, 0, w, h)
-            glUseProgram(scene)
-            bind(1, pictures[now]); bind(0, audio)
-            fun set(name: String, v: Float) = glUniform1f(place(scene, name), v)
-            glUniform1i(place(scene, "uAudio"), 0); glUniform1i(place(scene, "uPrev"), 1)
-            glUniform2f(place(scene, "uRes"), w.toFloat(), h.toFloat())
-            glUniform2f(place(scene, "uCenter"), (s.x - s.box.left) / bw * w, (1 - (s.y - s.box.top) / bh) * h)
+            val water = if (steps.isEmpty()) null else fluid ?: Fluid(w, h).also { fluid = it }
+            if (water != null) {
+                fun step(k: Int, pair: Array<Canvas>, a: Canvas, b: Canvas) {
+                    inform(steps[k], play, sound, s, bw, bh, dt)
+                    bind(1, water.dye[0].picture); bind(2, a.picture); bind(3, b.picture)
+                    glUniform2f(place(steps[k], "uGrid"), pair[1].w.toFloat(), pair[1].h.toFloat()); glUniform1f(place(steps[k], "uFade"), dry)
+                    pair[1].open(); glDrawArrays(GL_TRIANGLES, 0, 3); pair.reverse()
+                }
+                water.run { step(0, flow, press[0], flow[0]); step(1, press, press[0], flow[0]); repeat(16) { step(2, press, dye[0], press[0]) }; step(3, flow, press[0], flow[0]); step(4, dye, dye[0], flow[0]) }
+            }
+            for (p in intArrayOf(scene, dots)) if (p != 0) {
+                inform(p, play, sound, s, bw, bh, dt)
+                bind(1, pictures[now]); if (water != null) { bind(2, water.dye[0].picture); bind(3, water.flow[0].picture) }
+                glBindFramebuffer(GL_FRAMEBUFFER, frames[1 - now])
+                glViewport(0, 0, w, h)
+                if (p == scene) glDrawArrays(GL_TRIANGLES, 0, 3) else {
+                    glUniform1f(place(p, "uCount"), amount.toFloat())
+                    glEnable(GL_BLEND); if (ink) glBlendFunc(GL_ZERO, GL_SRC_COLOR) else glBlendFunc(GL_ONE, GL_ONE)
+                    glDrawArrays(GL_POINTS, 0, amount); glDisable(GL_BLEND)
+                }
+            }
+            now = 1 - now
+        }
+
+        /** Předá programu zvuk, barvy a rozměry. */
+        private fun inform(p: Int, play: Play, sound: Spectrum, s: Space, bw: Float, bh: Float, dt: Float) {
+            glUseProgram(p)
+            bind(0, audio)
+            fun set(name: String, v: Float) = glUniform1f(place(p, name), v)
+            SAMPLERS.forEachIndexed { i, name -> glUniform1i(place(p, name), i) }
+            glUniform2f(place(p, "uRes"), w.toFloat(), h.toFloat())
+            glUniform2f(place(p, "uCenter"), (s.x - s.box.left) / bw * w, (1 - (s.y - s.box.top) / bh) * h)
             set("uCard", s.card / min(bw, bh))
             set("uTime", time); set("uMove", move); set("uDt", dt); set("uSeed", play.seed); set("uEnergy", sound.energy); set("uSpin", spin); set("uDrive", sound.drive)
             set("uNow", (line + 0.5f) / ROWS); set("uRow", (line - 0.5f + part) / ROWS)
             set("uDark", if (play.look.bright) 0f else 1f)
-            glUniform3f(place(scene, "uPart"), sound.parts[0], sound.parts[1], sound.parts[2])
-            glUniform3f(place(scene, "uBlow"), sound.blows[0] * sound.power[0], sound.blows[1] * sound.power[1], sound.blows[2] * sound.power[2])
-            glUniform4fv(place(scene, "uHits"), 8, hits, 0)
-            color(scene, "uBase", play.look.base)
-            play.look.colors.forEachIndexed { i, c -> color(scene, COLORS[i], c) }
-            glDrawArrays(GL_TRIANGLES, 0, 3)
-            now = 1 - now
+            glUniform3f(place(p, "uPart"), sound.parts[0], sound.parts[1], sound.parts[2])
+            glUniform3f(place(p, "uBlow"), sound.blows[0] * sound.power[0], sound.blows[1] * sound.power[1], sound.blows[2] * sound.power[2])
+            glUniform4fv(place(p, "uHits"), 8, hits, 0)
+            color(p, "uBase", play.look.base)
+            play.look.colors.forEachIndexed { i, c -> color(p, COLORS[i], c) }
         }
     }
 
@@ -356,8 +452,10 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
         const val SCENES = "vizualizace"
         private const val ROWS = 128
         private val PACE = floatArrayOf(0.6f, 0.75f, 0.95f, 1.1f, 1.25f) // rychlost pohybu podle švihu skladby
+        private const val LIGHT = "// SVETLO"
+        private val SAMPLERS = arrayOf("uAudio", "uPrev", "uDye", "uFlow")
         private val COLORS = arrayOf("uA", "uB", "uC", "uD")
         private const val CORNERS = "#version 300 es\nvoid main() { vec2 v = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(v * 2. - 1., 0, 1); }"
-        private const val COPY = "#version 300 es\nprecision highp float;\nuniform sampler2D uScene; uniform vec2 uSize; out vec4 o; void main() { o = textureLod(uScene, gl_FragCoord.xy / uSize, 0.); }"
+        private const val COPY = "#version 300 es\nprecision highp float; precision highp sampler2D;\nuniform sampler2D uScene; uniform vec2 uSize; out vec4 o; void main() { o = textureLod(uScene, gl_FragCoord.xy / uSize, 0.); }"
     }
 }

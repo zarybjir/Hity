@@ -1,0 +1,9 @@
+// SVETLO
+// Duny: krajina z desetitisíců světelných bodů. Hřebeny jsou hudba, která odplouvá k obzoru.
+vec3 scene(vec2 p, vec2 uv) { vec3 c = uBase * uBase * .4; float y = p.y - .16; c += glow(.4) * .03 * exp(-abs(y) * 6.) * (.5 + 1.6 * uPart.x) * (.5 + fbm(vec2(p.x * 1.5 + uMove * .03, p.y * 3.))); vec2 q = p - vec2(.0, .17); c += (glow(.4) + .3) * .00045 / (dot(q * vec2(.3, 1.), q * vec2(.3, 1.)) + .003) * (.5 + 1.5 * uPart.x + 2. * uBlow.x); return c; }
+// TELO 100000
+float land(vec2 w, float age) { float u = abs(fract(w.x * .15 + .37 + .55 * noise(w * vec2(.35, .28) + uSeed)) * 2. - 1.), v = hist(clamp(.05 + .8 * u, 0., 1.), age); return v * v * .95 * (.35 + .65 * noise(w * 1.1 + 5.)) + .55 * (noise(w * .55 + vec2(3., uMove * .12)) - .4) + .16 * noise(w * 1.7 + 9.); }
+void spot(float i) {
+  vec3 h = rnd(i); if (i > 94000.) { at = vec2((h.x * 2. - 1.) * 2., .16 + h.y * .4); size = .0009 + .004 * pow(h.z, 12.); light = mix(glow(h.x), vec3(1), .6) * (.2 + 1.5 * cap(h.x) * step(.5, h.z)) * .0000025 / (size * size) * (.4 + .6 * sin(uMove * 2. + h.y * 90.)); return; }
+  float C = 400., col = mod(i, C), row = floor(i / C), R = 235., s = fract(uMove * .30), d = (row + 1. - s) / R; float z = .55 + 7.5 * pow(d, 1.6); vec2 w = vec2((col / (C - 1.) * 2. - 1.) * (2.6 + 1.05 * z), z + uMove * 0.); float H = land(vec2(w.x, z + uMove * .25), clamp(z / 8. * .9, 0., 1.)); vec3 v = look3(vec3(w.x, H - .95, z), .05 * sin(uMove * .07), -.10, .35);
+  at = v.xy * .92 + vec2(0, .165 - .0); float hot = smoothstep(.35, 1.1, H); vec3 m = mix(glow(.2 + .03 * w.x), glow(-.3), smoothstep(-.2, .5, H)); m = mix(m, vec3(1), .5 * hot); float f = exp(-z * .22); lens(v.z, 2.1 + .5 * sin(uMove * .11), .020, .0034, m, (.2 + 1.7 * hot + .45 * smoothstep(.1, .5, H)) * f * 1.3 * smoothstep(.5, 1.6, z)); }

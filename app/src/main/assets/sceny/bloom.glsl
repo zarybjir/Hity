@@ -1,0 +1,7 @@
+// SVETLO
+// Hlubina: světélkující chapadla z perel se rozvíjejí z jádra, perly rostou s hlasitostí svého pásma.
+vec3 scene(vec2 p, vec2 uv) { vec3 c = uBase * uBase * .4; float r = length(p), n = fbm(p * 1.6 + vec2(uMove * .04, uSeed)), f = fbm(p * 4. + n * 5.); c += glow(.62 + .2 * n) * n * f * .045; c += glow(.3) * .02 * exp(-abs(r - .36) * 9.) * (.5 + 3. * uPart.x); return c; }
+// TELO 90000
+void spot(float i) {
+  vec3 h = rnd(i); float A = 72., k = mod(i, A), t = (floor(i / A) + .5) / 1250.; bool bead = mod(floor(i / A), 14.) < .5; if (bead) t = fract(t - uMove * .0); vec3 g = rnd(k); float lay = mod(k, 3.), dir = lay < .5 ? -1. : 1., b = .04 + .84 * abs(fract(k / A * 2.) * 2. - 1.), v = hist(b, t * .5), long_ = .45 + 1.35 * soft(b) + .5 * g.y; float r = .30 + long_ * t; float a = k / A * 2. * PI + dir * (.9 * t + 1.7 * t * t * (.7 + .5 * sin(uMove * .13 + lay * 2.))) + .10 * sin(t * 9. - uMove * .8 + g.x * 9.) * t * (1. + 2. * uPart.y) + .02 * uMove * dir; vec2 q = r * vec2(cos(a), sin(a)); float z = 1. + .45 * sin(t * 4. + g.z * 6.) * t; at = q * vec2(1.25, 1.) / z;
+  vec3 m = mix(glow(.10 + .16 * lay), glow(.55 + .12 * lay), smoothstep(0., .8, t)); m = mix(m, vec3(1), .45 * v * v); float fade = smoothstep(1., .7, t); if (bead) { size = (.0022 + .0125 * v * v * v + .004 * g.z) * (1. - .45 * t) / z; light = m * (.24 + 2.0 * v * v * v) * fade; soft_ = .25; } else lens(z, 1., .010, .0011, m, .30 * (.65 + 2.6 * v * v) * fade); }
