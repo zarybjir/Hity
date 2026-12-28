@@ -5,7 +5,7 @@ uniform sampler2D uAudio; // řádek je okamžik v čase: R pásma, G vlna, B š
 uniform sampler2D uPrev;  // předchozí snímek
 uniform vec2 uRes, uCenter; // rozměr plochy a střed v pixelech
 uniform float uCard;      // poloviční strana skryté kartičky
-uniform float uTime, uMove, uDt, uRow, uNow, uSeed, uEnergy, uSpin, uDark;
+uniform float uTime, uMove, uDt, uRow, uNow, uSeed, uEnergy, uSpin, uDark, uDrive; // uDrive: 0 klidná skladba, 1 bicí
 uniform vec3 uPart;       // basy, středy, výšky
 uniform vec3 uBlow;       // údery kopáku, virblu a činelu
 uniform vec4 uHits[8];    // poslední údery: stáří, síla, náhodné číslo, pořadí
@@ -36,6 +36,12 @@ float px() { return 1.5 / min(uRes.x, uRes.y); }
 float edge(float d) { float w = px(); return smoothstep(w, -w, d); }           // vyplněný tvar podle vzdálenosti
 vec3 prev(vec2 p) { return textureLod(uPrev, (p * min(uRes.x, uRes.y) + uCenter) / uRes, 0.).rgb; }
 float wide() { return uRes.x / min(uRes.x, uRes.y) * .5; }                     // poloviční šířka plochy
+vec3 hi() { return uDark > .5 ? mix(uD, vec3(1), .25) : vec3(1, .97, .9); }     // nejsvětlejší barva: slunce, dým, odlesky
+float tall() { return uRes.y / min(uRes.x, uRes.y) * .5; }                     // poloviční výška plochy
+float seg(vec2 p, vec2 a, vec2 b) { vec2 q = p - a, d = b - a; return length(q - d * clamp(dot(q, d) / dot(d, d), 0., 1.)); } // vzdálenost od úsečky
+float smin(float a, float b, float k) { float h = max(k - abs(a - b), 0.) / k; return min(a, b) - h * h * k * .25; }           // slití tvarů
+float voice(float age) { return (hist(.45, age) + hist(.53, age) + hist(.61, age) + hist(.69, age)) * .25; }                  // zpěv a melodie
+float pitch(float age) { float s = .02, m = 0.; for (int i = 0; i < 9; i++) { float x = .36 + .05 * float(i), v = hist(x, age); v *= v * v; s += v; m += v * float(i) / 8.; } return m / s; } // výška melodie 0 až 1
 vec3 scene(vec2 p, vec2 uv);
 void main() {
   vec2 p = (gl_FragCoord.xy - uCenter) / min(uRes.x, uRes.y);

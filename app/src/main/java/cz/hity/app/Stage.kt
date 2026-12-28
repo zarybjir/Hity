@@ -27,14 +27,14 @@ import kotlin.random.Random
  */
 class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener {
     /** Co se má kreslit. */
-    private class Play(val motif: Motif, val look: Look, val idle: Boolean, val seed: Float)
+    private class Play(val motif: Motif, val look: Look, val idle: Boolean, val seed: Float, val pace: Int)
     /** Plocha pro vizualizaci v pixelech od levého horního rohu, střed skryté kartičky a polovina její strany. */
     private class Space(val box: RectF, val x: Float, val y: Float, val card: Float)
 
     val beat = Beat(ctx.applicationContext)
     private val prefs = ctx.getSharedPreferences("nastaveni", Context.MODE_PRIVATE)
     private val dp = resources.displayMetrics.density
-    @Volatile private var play = Play(Motif.CALM, Look.CALM, true, 3.3f)
+    @Volatile private var play = Play(Motif.CALM, Look.CALM, true, 3.3f, 3)
     @Volatile private var space: Space? = null
     private var painter: Painter? = null
 
@@ -58,10 +58,10 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
 
     /** Bez skladby svítí klidná úvodní obrazovka. */
     fun song(song: Song?) {
-        val motif = Mood.motif(song)
+        val motif = Motif.of(song)
         val code = (song?.youtube?.hashCode() ?: 0) and 0xFFFF
         if (!play.idle && song != null && play.seed == 1 + code % 977 * 0.1f) return
-        play = Play(motif, motif.looks[code % motif.looks.size], song == null, 1 + code % 977 * 0.1f)
+        play = Play(motif, motif.looks[code % motif.looks.size], song == null, 1 + code % 977 * 0.1f, song?.pace ?: 3)
         if (isAttachedToWindow) { if (song == null) beat.stop() else beat.start() }
     }
 
@@ -256,6 +256,7 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
                 fade = 0f
                 if (w > 0) clear()
                 sound.reset()
+                sound.temper(play.pace)
                 for (i in 0 until 8) hits[4 * i] = 9f
             }
             fade = min(1f, fade + dt / 0.8f)
@@ -307,7 +308,7 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
                 next = (next + 1) % 8
             }
             spin += (floor(turns) - spin) * (1 - exp(-dt / 0.12f))
-            move += dt * (0.25f + 1.5f * sound.parts[0] * (0.4f + 0.6f * sound.energy) + 0.5f * sound.parts[1])
+            move += dt * PACE[play.pace - 1] * (0.25f + 1.5f * sound.parts[0] * (0.4f + 0.6f * sound.energy) + 0.5f * sound.parts[1])
             part += dt * 45
             while (part >= 1) { part -= 1; line = (line + 1) % ROWS; store(sound) }
             store(sound)
@@ -336,7 +337,7 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
             glUniform2f(place(scene, "uRes"), w.toFloat(), h.toFloat())
             glUniform2f(place(scene, "uCenter"), (s.x - s.box.left) / bw * w, (1 - (s.y - s.box.top) / bh) * h)
             set("uCard", s.card / min(bw, bh))
-            set("uTime", time); set("uMove", move); set("uDt", dt); set("uSeed", play.seed); set("uEnergy", sound.energy); set("uSpin", spin)
+            set("uTime", time); set("uMove", move); set("uDt", dt); set("uSeed", play.seed); set("uEnergy", sound.energy); set("uSpin", spin); set("uDrive", sound.drive)
             set("uNow", (line + 0.5f) / ROWS); set("uRow", (line - 0.5f + part) / ROWS)
             set("uDark", if (play.look.bright) 0f else 1f)
             glUniform3f(place(scene, "uPart"), sound.parts[0], sound.parts[1], sound.parts[2])
@@ -353,6 +354,7 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
         /** Volba vizualizací v nastavení. */
         const val SCENES = "vizualizace"
         private const val ROWS = 128
+        private val PACE = floatArrayOf(0.6f, 0.75f, 0.95f, 1.1f, 1.25f) // rychlost pohybu podle švihu skladby
         private val COLORS = arrayOf("uA", "uB", "uC", "uD")
         private const val CORNERS = "#version 300 es\nvoid main() { vec2 v = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(v * 2. - 1., 0, 1); }"
         private const val COPY = "#version 300 es\nprecision highp float;\nuniform sampler2D uScene; uniform vec2 uSize; out vec4 o; void main() { o = textureLod(uScene, gl_FragCoord.xy / uSize, 0.); }"

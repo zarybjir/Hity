@@ -30,8 +30,9 @@ class CardsTest {
     }
 
     @Test fun parsesAllColumns() {
-        val songs = Cards.parse("rok;interpret;nazev;youtube;spotify;puvod;styly;cislo;refren\n1994;Lucie;Amerika;$video;$track;CZ;rock;1;62\n1975;ABBA;SOS;$video;;SVET;pop,tanec;2;0\n")
+        val songs = Cards.parse("rok;interpret;nazev;youtube;spotify;puvod;styly;cislo;refren;svih\n1994;Lucie;Amerika;$video;$track;CZ;rock;1;62;4\n1975;ABBA;SOS;$video;;SVET;pop,tanec;2;0;5\n")
         assertEquals(listOf(62, 0), songs.map { it.hook })
+        assertEquals(listOf(4, 5), songs.map { it.pace })
         assertEquals(listOf(track, ""), songs.map { it.spotify })
         assertEquals(listOf(Origin.CZ, Origin.WORLD), songs.map { it.origin })
         assertEquals(setOf(Style.POP, Style.DANCE), songs[1].styles)
@@ -47,6 +48,7 @@ class CardsTest {
         assertEquals(songs.size, songs.map { it.artist + it.title }.toSet().size)
         songs.forEach {
             assertEquals(it, Cards.song("https://youtu.be/${it.youtube}", songs))
+            assertTrue(it.title, it.pace in 1..5)
             assertTrue(it.title, it.year in 1900..2100)
             assertTrue(it.title, it.spotify.isEmpty() || it == Cards.song("spotify:track:${it.spotify}", songs))
         }

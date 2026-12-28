@@ -45,6 +45,8 @@ class Spectrum {
     /** Jestli skladba stojí na bicích: 0 klidný zpěv, 1 taneční hudba. */
     var drive = 0f
         private set
+    private var leastDrive = 0f
+    private var peakDrive = 1f
     private var clicks = 0f // virblů a činelů za sekundu
     private var punch = 0f // průměrná ráznost úderů basů
     private val drums = Drums()
@@ -107,6 +109,12 @@ class Spectrum {
     /** Síla hlubokých tónů a melodie pro zkoušku, 0 až 1. */
     fun tone(low: Boolean): Float { val r = if (low) 2..12 else 27..46; var s = 0f; for (b in r) s += bands[b]; return (s / (r.last - r.first + 1)).coerceIn(0f, 1f) }
 
+    /**
+     * Švih skladby 1 až 5 omezí, jak rázně obraz reaguje. Praskání staré nahrávky tak nerozbouří tichou skladbu
+     * a svižná dechovka hýbe obrazem i bez bicích.
+     */
+    @Synchronized fun temper(pace: Int) { leastDrive = LEAST[pace - 1]; peakDrive = MOST[pace - 1]; drive = leastDrive }
+
     /** Nová skladba: měřítko se naučí znovu. */
     @Synchronized fun reset() { drive = 0f; clicks = 0f; punch = 0f; age = 0f; top = QUIET; most = 0f; drums.reset() }
 
@@ -124,7 +132,7 @@ class Spectrum {
         if (!drums.add(v, rate)) return
         for (g in 0 until 3) if (drums.fresh[g] > 0) {
             strike[g] = drums.fresh[g]; drums.fresh[g] = 0f; counts[g]++
-            if (g == 0) { punch += (drums.punch - punch) * 0.2f; power[0] = SOFT + (1 - SOFT) * max(drums.punch, drive) }
+            if (g == 0) { punch += (drums.punch - punch) * 0.2f; power[0] = SOFT + (1 - SOFT) * max(min(drums.punch, peakDrive), drive) }
             else { clicks += 1 / MEMORY; power[g] = SOFT + (1 - SOFT) * drive }
         }
     }
@@ -228,7 +236,7 @@ class Spectrum {
         sinceHeard += dt
         if (sinceHeard > 1.2f) heard = false
         clicks *= exp(-dt / MEMORY)
-        val drums = max(punch, ((clicks - 0.3f) / 0.6f).coerceIn(0f, 1f))
+        val drums = max(punch, ((clicks - 0.3f) / 0.6f).coerceIn(0f, 1f)).coerceIn(leastDrive, peakDrive)
         drive += (drums - drive) * (1 - exp(-dt / 1.2f))
         val calm = 1 - drive
         for (g in 0 until 3) {
@@ -268,6 +276,8 @@ class Spectrum {
         const val BANDS = 64
         const val WAVE = 128
         private const val SOFT = 0.12f
+        private val LEAST = floatArrayOf(0f, 0f, 0.1f, 0.45f, 0.7f)
+        private val MOST = floatArrayOf(0.15f, 0.4f, 0.85f, 1f, 1f)
         private const val MEMORY = 6f // za kolik sekund se pozná změna povahy skladby
         private const val QUIET = -90f
         private const val LOW = 45f

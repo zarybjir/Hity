@@ -19,7 +19,7 @@ Skladby hraje YouTube Music, když v telefonu není, tak YouTube, a nakonec Spot
 Hlasitost skladeb vyrovnává YouTube Music: Nastavení, Přehrávání, Consistent volume (název se může lišit).
 
 ## Vlastní skladby
-Přidat řádek do `app/src/main/assets/skladby.csv`. Sloupec `youtube` je část odkazu na video za `v=`. Sloupec `spotify` je část odkazu na skladbu za `/track/` a může zůstat prázdný, Spotify ji pak vyhledá podle názvu. Sloupec `puvod` je `CZ`, nebo `SVET`. Sloupec `styly` obsahuje jeden nebo více štítků oddělených čárkou: `leto`, `tanec`, `pop`, `rock`, `plouzaky`, `folk`, `rap`, `film`. Sloupec `cislo` je pořadí na kartičce, nová skladba dostane další volné. Sloupec `refren` je sekunda, od které hraje úsek, nejlépe v pauze mezi verši. Hodnota 0 znamená od začátku. Potom `python3 karticky/vytvor.py`.
+Přidat řádek do `app/src/main/assets/skladby.csv`. Sloupec `youtube` je část odkazu na video za `v=`. Sloupec `spotify` je část odkazu na skladbu za `/track/` a může zůstat prázdný, Spotify ji pak vyhledá podle názvu. Sloupec `puvod` je `CZ`, nebo `SVET`. Sloupec `styly` obsahuje jeden nebo více štítků oddělených čárkou: `leto`, `tanec`, `pop`, `rock`, `plouzaky`, `folk`, `rap`, `film`. Sloupec `cislo` je pořadí na kartičce, nová skladba dostane další volné. Sloupec `refren` je sekunda, od které hraje úsek, nejlépe v pauze mezi verši. Hodnota 0 znamená od začátku. Sloupec `svih` je tempo a síla skladby od 1 (tichý zpěv) po 5 (divoká) a vybírá se podle něj vizualizace. Potom `python3 karticky/vytvor.py`.
 
 ## Podpis
 Aby se nové verze instalovaly přes staré, patří do Settings, Secrets and variables, Actions secrets `HITY_KEYSTORE_B64` a `HITY_KEYSTORE_PASSWORD`. Bez nich vzniká zkušební APK a aktualizace vyžaduje odinstalování.

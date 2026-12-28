@@ -98,8 +98,8 @@ class SpectrumTest {
     }
 
     @Test fun `zpev je jemny a bici razne`() {
-        fun run(plain: Boolean, sound: (Float) -> Float): Pair<Spectrum, Float> {
-            val s = Spectrum(); val pcm = ByteArray(1024); var most = 0f; var seen = 0
+        fun run(plain: Boolean, pace: Int = 3, sound: (Float) -> Float): Pair<Spectrum, Float> {
+            val s = Spectrum(); val pcm = ByteArray(1024); var most = 0f; var seen = 0; s.temper(pace)
             for (i in 0 until 60 * 20) {
                 val v = FloatArray(1024) { sound(i / 60f + it / 44100f) }
                 val scale = if (plain) 1f else 0.99f / max(1e-4f, v.maxOf { abs(it) })
@@ -112,10 +112,13 @@ class SpectrumTest {
         val noise = Random(4)
         val drums = { t: Float -> val a = t % 0.5f; val b = (t + 0.5f) % 1f
             0.6f * exp(-12 * a) * sin(2 * PI.toFloat() * (55 * a + 1.2f * (1 - exp(-40 * a)))) + 0.25f * exp(-300 * a) * (noise.nextFloat() * 2 - 1) + 0.3f * exp(-18 * b) * (noise.nextFloat() * 2 - 1) }
-        val (calm, soft) = run(true, ::voice)
+        val (calm, soft) = run(true, sound = ::voice)
         assertTrue("zpěv: bicí ${calm.drive}, úder $soft", calm.drive < 0.2f && soft < 0.4f)
-        val (dance, hard) = run(true, drums)
+        val (dance, hard) = run(true, sound = drums)
         assertTrue("bicí: ${dance.drive}, úder $hard", dance.drive > 0.7f && hard > 0.8f)
-        assertTrue(run(false, drums).first.drive > 0.7f)
+        assertTrue(run(false, sound = drums).first.drive > 0.7f)
+        val (quiet, tap) = run(true, 1, drums)
+        assertTrue("tichá skladba: ${quiet.drive}, úder $tap", quiet.drive <= 0.15f && tap < 0.3f)
+        assertTrue(run(true, 5, ::voice).first.drive >= 0.69f)
     }
 }

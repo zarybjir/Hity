@@ -1,5 +1,7 @@
 package cz.hity.app
 
+import cz.hity.app.Style.*
+
 /**
  * Podklad a barvy stolu. [glow] je síla neonové záře.
  * První barva musí být vidět i na tmavé paletě karet.
@@ -38,46 +40,56 @@ class Look(val base: Int, val colors: IntArray, val glow: Float) {
     }
 }
 
-/** Vizualizace ze souboru [file] ve složce sceny a vzhledy stolu, ve kterých vynikne. */
-enum class Motif(vararg val looks: Look) {
-    MARBLE(Look.SEA, Look.DUSK, Look.PASTEL), MILK(Look.NIGHT, Look.NEON, Look.DUSK), SCOPE(Look.CRIMSON, Look.FOREST, Look.NEON_COLD), RIDGES(Look.INK_DARK, Look.SEPIA, Look.DUSK),
-    BARS(Look.DUSK, Look.CONCRETE, Look.NEON_COLD), RING(Look.NEON, Look.NEON_COLD, Look.GOLD), TUNNEL(Look.RETRO, Look.DUSK, Look.INK), LAVA(Look.RETRO_DARK, Look.DUSK, Look.MINT),
-    KALEIDO(Look.SEA, Look.RETRO_DARK, Look.PRIMARY), OPART(Look.INK, Look.INK_DARK, Look.RETRO), DOTS(Look.PRIMARY, Look.MINT, Look.NIGHT), TILES(Look.PRIMARY, Look.RETRO, Look.PASTEL),
-    BLOCKS(Look.CONCRETE, Look.SEA, Look.DUSK), FLAMES(Look.CRIMSON, Look.RETRO), SILK(Look.GOLD, Look.FOREST, Look.NIGHT), WATER(Look.SEA, Look.NIGHT, Look.FOREST),
-    SUNBURST(Look.RETRO, Look.SEA, Look.PRIMARY), BURSTS(Look.NIGHT, Look.MINT, Look.INK_DARK), STRINGS(Look.EARTH, Look.CLAY), STITCH(Look.CLAY, Look.PRIMARY, Look.FOREST),
-    BLOTS(Look.INK, Look.MINT, Look.SEPIA), HILLS(Look.EARTH, Look.CLAY, Look.DUSK), DECO(Look.DECO, Look.GOLD, Look.CRIMSON), SHARDS(Look.CRIMSON, Look.CONCRETE, Look.NIGHT),
-    WARP(Look.INK_DARK, Look.NIGHT, Look.NEON),
-    CALM(Look.CALM);
+/**
+ * Vizualizace ze souboru ve složce sceny. [pace] je švih skladeb, na které je stavěná, [styles] žánry, ke kterým se hodí
+ * nejvíc, a [looks] vzhledy stolu, ve kterých vynikne.
+ */
+enum class Motif(val pace: IntRange, val styles: Set<Style>, vararg val looks: Look) {
+    // Klidné
+    LANTERNS(1..2, setOf(SLOW, FILM, POP), Look.NIGHT, Look.DUSK, Look.FOREST), JELLY(1..2, setOf(SLOW, POP, RAP), Look.NIGHT, Look.DUSK),
+    AURORA(1..2, setOf(SLOW, ROCK, FOLK), Look.FOREST, Look.NIGHT), ZEN(1..2, setOf(FOLK, FILM, SLOW), Look.CLAY, Look.SEPIA, Look.PASTEL),
+    BLOOM(1..3, setOf(SLOW, POP, FILM), Look.PASTEL, Look.MINT, Look.SEA, Look.NIGHT), THREADS(1..3, setOf(SLOW, FOLK, POP, SUMMER), Look.SEA, Look.PASTEL, Look.RETRO, Look.DUSK),
+    SEA(1..3, setOf(SLOW, FOLK, ROCK, SUMMER), Look.DUSK, Look.NIGHT), KOI(1..3, setOf(SLOW, FOLK, FILM, SUMMER), Look.SEA, Look.FOREST),
+    SILK(1..2, setOf(SLOW, FILM), Look.GOLD, Look.FOREST, Look.NIGHT), MARBLE(1..3, setOf(SLOW, POP), Look.SEA, Look.DUSK, Look.PASTEL),
+    BLOTS(1..3, setOf(SLOW, FOLK), Look.INK, Look.MINT, Look.SEPIA), WATER(1..3, setOf(SLOW, SUMMER, FOLK), Look.SEA, Look.NIGHT, Look.FOREST),
+    HILLS(1..3, setOf(FOLK, FILM), Look.EARTH, Look.CLAY, Look.DUSK), LAVA(2..3, setOf(SLOW, DANCE, SUMMER), Look.RETRO_DARK, Look.DUSK, Look.MINT),
+    // Střední
+    GLASS(2..4, setOf(POP, ROCK, FILM), Look.SEA, Look.DUSK, Look.PRIMARY), TRAIN(3..4, setOf(FOLK, FILM, SUMMER, POP), Look.RETRO, Look.CLAY, Look.DUSK, Look.SEA),
+    STRINGS(2..4, setOf(FOLK, ROCK), Look.EARTH, Look.CLAY), DECO(3..4, setOf(FILM, POP), Look.DECO, Look.GOLD, Look.CRIMSON), STITCH(3..4, setOf(FOLK), Look.CLAY, Look.PRIMARY, Look.FOREST),
+    RIDGES(3..4, setOf(ROCK, FILM), Look.INK_DARK, Look.SEPIA, Look.DUSK), KALEIDO(3..4, setOf(SUMMER, FOLK, DANCE), Look.SEA, Look.RETRO_DARK, Look.PRIMARY),
+    FERRO(3..5, setOf(RAP, ROCK, DANCE), Look.NIGHT, Look.DUSK, Look.CRIMSON), GEARS(3..5, setOf(ROCK, RAP, FILM), Look.GOLD, Look.DECO, Look.CRIMSON),
+    CITY(3..5, setOf(RAP, POP, DANCE), Look.DUSK, Look.RETRO, Look.NIGHT, Look.SEA), WARP(3..5, setOf(RAP, FILM), Look.INK_DARK, Look.NIGHT, Look.NEON),
+    TILES(3..4, setOf(POP, RAP), Look.PRIMARY, Look.RETRO, Look.PASTEL), DOTS(3..4, setOf(POP, SUMMER), Look.PRIMARY, Look.MINT, Look.NIGHT),
+    // Divoké
+    MONSTERS(4..5, setOf(SUMMER, POP, DANCE, FILM, FOLK, ROCK), Look.RETRO, Look.MINT, Look.PASTEL, Look.DUSK), DANCERS(4..5, setOf(DANCE, SUMMER, POP, FOLK), Look.PRIMARY, Look.RETRO, Look.SEA, Look.DUSK),
+    DISCO(4..5, setOf(DANCE, SUMMER, POP), Look.DUSK, Look.NEON, Look.GOLD), TURING(4..5, setOf(DANCE, RAP, ROCK), Look.PRIMARY, Look.INK, Look.INK_DARK, Look.RETRO),
+    STORM(4..5, setOf(ROCK), Look.NIGHT, Look.CRIMSON, Look.INK_DARK), FLAMES(4..5, setOf(ROCK, FOLK), Look.CRIMSON, Look.RETRO), SHARDS(4..5, setOf(ROCK, RAP), Look.CRIMSON, Look.CONCRETE, Look.NIGHT),
+    SCOPE(4..5, setOf(ROCK, RAP), Look.CRIMSON, Look.FOREST, Look.NEON_COLD), BARS(4..5, setOf(RAP, ROCK, DANCE), Look.DUSK, Look.CONCRETE, Look.NEON_COLD), BLOCKS(4..5, setOf(RAP), Look.CONCRETE, Look.SEA, Look.DUSK),
+    MILK(4..5, setOf(DANCE, POP), Look.NIGHT, Look.NEON, Look.DUSK), RING(4..5, setOf(DANCE, POP), Look.NEON, Look.NEON_COLD, Look.GOLD), TUNNEL(4..5, setOf(DANCE, RAP), Look.RETRO, Look.DUSK, Look.INK),
+    OPART(4..5, setOf(DANCE, ROCK), Look.INK, Look.INK_DARK, Look.RETRO), SUNBURST(4..5, setOf(SUMMER, POP), Look.RETRO, Look.SEA, Look.PRIMARY), BURSTS(4..5, setOf(SUMMER, DANCE), Look.NIGHT, Look.MINT, Look.INK_DARK),
+    CALM(IntRange.EMPTY, emptySet(), Look.CALM);
 
     val file get() = if (this == CALM) "silk" else name.lowercase()
-}
-
-/** Nálada stolu podle žánru: vizualizace, které se střídají. */
-enum class Mood(val style: Style?, vararg val motifs: Motif) {
-    RAP(Style.RAP, Motif.BARS, Motif.TILES, Motif.BLOCKS, Motif.SCOPE, Motif.DOTS, Motif.TUNNEL, Motif.WARP, Motif.SHARDS),
-    FILM(Style.FILM, Motif.DECO, Motif.WARP, Motif.HILLS, Motif.RIDGES, Motif.SILK, Motif.TUNNEL, Motif.STRINGS),
-    SLOW(Style.SLOW, Motif.MARBLE, Motif.SILK, Motif.WATER, Motif.BLOTS, Motif.MILK, Motif.HILLS, Motif.LAVA),
-    FOLK(Style.FOLK, Motif.STITCH, Motif.HILLS, Motif.STRINGS, Motif.BLOTS, Motif.KALEIDO, Motif.WATER, Motif.FLAMES),
-    ROCK(Style.ROCK, Motif.FLAMES, Motif.OPART, Motif.SHARDS, Motif.SCOPE, Motif.RIDGES, Motif.BARS, Motif.STRINGS),
-    DANCE(Style.DANCE, Motif.LAVA, Motif.MILK, Motif.RING, Motif.KALEIDO, Motif.TUNNEL, Motif.BURSTS, Motif.OPART, Motif.BARS),
-    SUMMER(Style.SUMMER, Motif.SUNBURST, Motif.BURSTS, Motif.WATER, Motif.KALEIDO, Motif.DOTS, Motif.LAVA, Motif.MARBLE),
-    POP(Style.POP, Motif.TILES, Motif.DOTS, Motif.MILK, Motif.RING, Motif.MARBLE, Motif.SUNBURST, Motif.DECO, Motif.BARS),
-    CALM(null, Motif.CALM);
 
     companion object {
         private val given = HashMap<String, Motif>()
-        private val last = HashMap<Mood, Int>()
+        private val last = HashMap<Motif, Int>()
+        private var turn = 0
 
-        fun of(song: Song?) = entries.firstOrNull { song != null && it.style in song.styles } ?: if (song == null) CALM else POP
+        /** Vizualizace, které ke skladbě sedí švihem, a když to jde, i žánrem. */
+        fun fit(song: Song): List<Motif> {
+            val fast = entries.filter { song.pace in it.pace }
+            return fast.filter { m -> m.styles.any { it in song.styles } }.ifEmpty { fast }
+        }
 
-        /** Motivy se u stejného žánru střídají. Rozehraná skladba si nechává svůj i po návratu z přehrávače. */
-        fun motif(song: Song?): Motif {
-            if (song == null) return Motif.CALM
-            val mood = of(song)
+        /** Vybere vhodnou, která se nejdéle nehrála. Rozehraná skladba si nechává svou i po návratu z přehrávače. */
+        fun of(song: Song?): Motif {
+            if (song == null) return CALM
             return given.getOrPut(song.youtube + song.title) {
-                val next = ((last[mood] ?: (song.title.hashCode() and 0xFFFF)) + 1) % mood.motifs.size
-                last[mood] = next
-                mood.motifs[next]
+                val list = fit(song); val from = (song.title.hashCode() and 0xFFFF) % list.size
+                val m = (list.drop(from) + list.take(from)).minBy { last[it] ?: -1 }
+                last[m] = turn++
+                m
             }
         }
     }
