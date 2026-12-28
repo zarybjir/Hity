@@ -116,6 +116,9 @@ class BoardView(context: Context, private val table: Table, private val facing: 
     private val shine = Matrix()
     private val text = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val box = RectF()
+    private val box0 = RectF() // deska právě kresleného hráče
+    /** Světlo v desce hráče na tahu, nejsilnější u hran. */
+    private val lamps = List(8) { val c = Mark.color(it) and 0xFFFFFF; LinearGradient(0f, 0f, 0f, 1f, intArrayOf(c or (0xD8 shl 24), c or (0x78 shl 24), c or (0x70 shl 24), c or (0xC0 shl 24)), floatArrayOf(0f, 0.3f, 0.65f, 1f), Shader.TileMode.CLAMP) }
     private val gloss = LinearGradient(0f, -0.5f, 0f, 0.5f, 0x40FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
 
     /** Po změně volby světel v nabídce. */
@@ -324,7 +327,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         if (probe == null) glow.hint(canvas, space.bottom - 6 * resources.displayMetrics.density)
 
         for (s in seats) turned(canvas, s) {
-            zone(canvas, s, level)
+            zone(canvas, s, level, now)
             coins(canvas, s, now)
             if (s === seat && gapRow >= 0) gap(canvas, s)
             leaving?.takeIf { it.first === s }?.let { (_, t) ->
@@ -361,6 +364,8 @@ class BoardView(context: Context, private val table: Table, private val facing: 
                 }
                 canvas.restore()
             }
+            // Deska čekajícího hráče naproti pohasne i s kartičkami.
+            if (facing) shade(canvas, 1 - rim.power(s.index))
         }
         if (blind != null || thrown != null) turned(canvas, seat) {
             bin(canvas, dt)
@@ -411,12 +416,13 @@ class BoardView(context: Context, private val table: Table, private val facing: 
     private fun square(r: Float) = box.set(-r, -r, r, r)
 
     /** Skleněná plocha pod osou hráče. */
-    private fun zone(canvas: Canvas, s: Seat, level: Float) {
+    private fun zone(canvas: Canvas, s: Seat, level: Float, now: Long) {
         val active = s === seat
         val p = card * 0.06f
         val h = s.tall
         val y = (zoneTop + zoneBottom) / 2
         box.set(side * 0.7f, y - h, width - side * 0.7f, y + h)
+        box0.set(box)
         val c = p * 2.4f
         // Kouřové sklo položené na stole: stín, tmavá výplň, lesk shora a zkosená hrana.
         fill.color = 0x0E000000
@@ -428,14 +434,34 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         fill.color = Color.BLACK; fill.shader = GLOSS; fill.alpha = if (active) 255 else 150
         canvas.drawRoundRect(box, c, c, fill)
         fill.shader = null; fill.alpha = 255
-        if (active) {
-            // Barva hráče na tahu: svítí v ní okraj stolu, paleta i skrytá kartička.
-            stroke.color = Mark.color(table.turn); stroke.alpha = (150 + 105 * level).toInt(); stroke.strokeWidth = card * 0.04f
+        // Deska hráče na tahu se rozsvítí v jeho barvě: záře kolem, světlo ve skle a jasná hrana. Při střídání se barvy plynule prolnou.
+        for (q in if (facing) s.index..s.index else 0 until table.players) {
+            val k = rim.power(q)
+            if (k < 0.02f) continue
+            val color = Mark.color(q); val breath = 0.5f + 0.5f * sin(now / 620f); val power = k * (0.8f + 0.12f * breath + 0.08f * level)
+            stroke.color = color; stroke.alpha = (26 * power).toInt()
+            for (i in 1..6) { stroke.strokeWidth = p * i * (0.8f + 0.1f * breath + 0.25f * level); canvas.drawRoundRect(box, c, c, stroke) }
+            shine.setScale(1f, h * 2); shine.postTranslate(0f, box.top)
+            val light = lamps[q % lamps.size]
+            light.setLocalMatrix(shine)
+            fill.color = Color.BLACK; fill.shader = light; fill.alpha = (255 * power).toInt()
+            canvas.drawRoundRect(box, c, c, fill)
+            fill.shader = null; fill.alpha = 255
+            stroke.color = color; stroke.alpha = (255 * k).toInt(); stroke.strokeWidth = card * 0.05f
+            canvas.drawRoundRect(box, c, c, stroke)
+            stroke.color = Color.WHITE; stroke.alpha = (200 * power).toInt(); stroke.strokeWidth = card * 0.014f
             canvas.drawRoundRect(box, c, c, stroke)
         }
         stroke.color = Color.BLACK; stroke.shader = EDGE; stroke.alpha = if (active) 255 else 170; stroke.strokeWidth = card * 0.016f
         canvas.drawRoundRect(box, c, c, stroke)
         stroke.shader = null; stroke.alpha = 255
+    }
+
+    private fun shade(canvas: Canvas, k: Float) {
+        if (k < 0.02f || box0.isEmpty) return
+        fill.color = 0x05070F; fill.alpha = (118 * k).toInt()
+        canvas.drawRoundRect(box0, card * 0.144f, card * 0.144f, fill)
+        fill.alpha = 255
     }
 
     /** Koš na přeskočenou skladbu. Při tažení kartičky se zvětší, bez dost žetonů je tlumený. */

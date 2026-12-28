@@ -77,7 +77,34 @@ object Mark {
         c.restore()
     }
 
-    /** Značky vedle sebe pro tlačítko: další hráč, na konci vítězové s korunou. */
+    /** Tlačítko dalšího tahu bez textu: barva a značka toho, kdo je na řadě, a šipky vpřed. Bez [player] jen šipky. */
+    class Next(private val player: Int?) : Drawable() {
+        private val arrow = Path()
+        override fun draw(c: Canvas) {
+            val h = bounds.height() * 0.84f; val w = min(bounds.width() * 0.94f, h * 1.9f); val x = bounds.exactCenterX(); val y = bounds.exactCenterY(); val r = h / 2
+            val color = player?.let { color(it) } ?: CREAM
+            fun pill(grow: Float, paint: Int) { fill.color = paint; c.drawRoundRect(x - w / 2 - grow, y - r - grow, x + w / 2 + grow, y + r + grow, r + grow, r + grow, fill) }
+            for (k in 4 downTo 1) pill(k * h * 0.02f, color and 0xFFFFFF or (0x2A shl 24))
+            pill(0f, color)
+            fill.color = Color.BLACK; fill.shader = LinearGradient(0f, y - r, 0f, y + r, intArrayOf(0x8CFFFFFF.toInt(), 0x1AFFFFFF, 0x00FFFFFF, 0x30000000), floatArrayOf(0f, 0.45f, 0.55f, 1f), Shader.TileMode.CLAMP)
+            c.drawRoundRect(x - w / 2, y - r, x + w / 2, y + r, r, r, fill); fill.shader = null
+            line.color = 0xD0FFFFFF.toInt(); line.strokeWidth = h * 0.025f; c.drawRoundRect(x - w / 2, y - r, x + w / 2, y + r, r, r, line)
+            if (player != null) draw(c, player, x - w / 2 + r, y, r * 0.72f, 0f)
+            val u = r * 0.36f; val mid = if (player != null) x + w * 0.2f else x
+            line.color = INK; line.strokeWidth = h * 0.1f; line.strokeJoin = Paint.Join.ROUND
+            for (i in 0..1) {
+                val a = mid + (i - 0.5f) * u * 1.7f - u * 0.45f
+                arrow.rewind(); arrow.moveTo(a, y - u); arrow.lineTo(a + u * 0.95f, y); arrow.lineTo(a, y + u)
+                line.alpha = if (i == 0) 130 else 255
+                c.drawPath(arrow, line)
+            }
+        }
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(filter: ColorFilter?) {}
+        @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
+    }
+
+    /** Značky vedle sebe pro tlačítko na konci: vítězové s korunou. */
     class Badge(private val players: List<Int>, private val crown: Boolean, private val size: Int) : Drawable() {
         init { setBounds(0, 0, intrinsicWidth, intrinsicHeight) }
         override fun getIntrinsicWidth() = size * players.size + size / 5 * (players.size - 1)

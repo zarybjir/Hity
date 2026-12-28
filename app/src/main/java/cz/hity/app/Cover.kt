@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.PixelFormat
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.hardware.Sensor
@@ -173,6 +174,7 @@ object Cover {
         }
         note = pill
         lateinit var button: Button
+        lateinit var plain: Drawable // pozadí tlačítka s textem
         val center = LinearLayout(ctx).apply { gravity = Gravity.CENTER; clipChildren = false } // tlačítko dalšího tahu a uznání žetonů
         val guesses = mutableListOf<Pair<Table.Guess, CheckBox>>()
         fun play() = Player.play(ctx, table.song)
@@ -180,11 +182,12 @@ object Cover {
         fun fill() {
             button.visibility = if (table.phase == Table.Phase.PLACING) View.INVISIBLE else View.VISIBLE
             guesses.forEach { (g, chip) -> chip.isChecked = table.guessed(g); chip.visibility = if (table.phase == Table.Phase.SHOWN) View.VISIBLE else View.GONE }
-            button.text = if (table.phase == Table.Phase.OVER) "Ukončit hru" else if (table.players == 1) "Další skladba" else "Začít tah"
-            // Barva a značka patří tomu, kdo je na řadě, na konci vítězi.
+            // Další tah je jen barva a značka toho, kdo je na řadě, se šipkami. Text zůstává na konci hry.
             val over = table.phase == Table.Phase.OVER
-            button.contentDescription = if (over) "Ukončit hru, " + (if (table.winners.size > 1) "remíza: " else "vyhrává ") + table.winners.joinToString { Mark.NAMES[it] } else if (table.players == 1) button.text else "Začít tah, na řadě je ${Mark.NAMES[table.following]}"
-            if (table.players > 1) button.setCompoundDrawables(null, Mark.Badge(if (over) table.winners else listOf(table.following), over, ctx.dp(if (over) (if (table.winners.size > 3) 16 else 22) else 26)), null, null)
+            button.text = if (over) "Ukončit hru" else ""
+            button.background = if (over) plain else Mark.Next(if (table.players == 1) null else table.following)
+            button.contentDescription = if (over) "Ukončit hru, " + (if (table.winners.size > 1) "remíza: " else "vyhrává ") + table.winners.joinToString { Mark.NAMES[it] } else if (table.players == 1) "Další skladba" else "Začít tah, na řadě je ${Mark.NAMES[table.following]}"
+            if (over && table.players > 1) button.setCompoundDrawables(null, Mark.Badge(table.winners, true, ctx.dp(if (table.winners.size > 3) 16 else 22)), null, null)
             // Tlačítko je natočené k tomu, kdo je na řadě. Ten také uznává žetony soupeři.
             center.rotation = if (facing && (if (over) table.turn else table.following) == 1) 180f else 0f
             pill.rotation = if (facing && table.turn == 1) 180f else 0f
@@ -213,6 +216,7 @@ object Cover {
                 play()
             }
         }
+        plain = button.background
         button.setPadding(ctx.dp(6), ctx.dp(5), ctx.dp(6), ctx.dp(5))
         button.compoundDrawablePadding = ctx.dp(1)
         if (table.bonus) Table.Guess.entries.forEach { g ->
@@ -315,7 +319,7 @@ object Cover {
             root.addView(menu, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
         fill()
-        say(if (table.players == 1) START else "Hráče značí barva a značka na okraji stolu. $START")
+        say(if (table.players == 1) START else "Svítí deska toho, kdo je na tahu. $START")
         root.addView(board)
         onResize(root, ::place)
         attach(ctx, root, position(ctx, facing))
