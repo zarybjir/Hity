@@ -63,6 +63,7 @@ Automatické rozpoznání řečené odpovědi, iPhone, přihlášení ke Spotify
 - 2026-12-28: na přání uživatele jsou vizualizace abstraktní. Přibylo 11 scén se světlem, hloubkou a materiálem, výjevy s postavami, domy a zvířaty a ploché vzorky jsou pryč.
 - 2026-12-28: podle uživatele nebylo dost poznat, kdo hraje. Hráči na tahu se proto rozsvítí celá deska a tlačítko dalšího tahu je jen obrázek.
 - 2026-12-28: uživatel poslal vzory vizualizací a dosavadní označil za slabé. Kreslení proto dostalo světlo bez horní meze (RGBA16F) se září, částice a simulaci kapaliny. Přibylo 21 vizualizací a 18 starších, slabších nebo zdvojených, je pryč. Zkouška pustila skutečný `Stage.kt` proti knihovně GLES na počítači, plynulost na telefonu ukáže až hra.
+- 2026-12-29: uživatel hlásil, že obraz na hudbu nereaguje. Měření to potvrdilo: scény se při úderu měnily stejně jako mezi údery. Rozbor zvuku proto hledá nástupy čehokoli výrazného a hlasitost roztahuje na celý rozsah skladby. Společný převod obrazu podle nich řídí jas a záři, přitáhne obraz a pošle od kartičky vlnu, na papíře houstne barva. Mezi nástupy se pohyb skoro zastaví. Zkouška zvuku ukazuje i počet snímků za sekundu.
 
 ## Později
 - Jména hráčů, výběr podle počtu zhlédnutí, bodování, verze pro iPhone.

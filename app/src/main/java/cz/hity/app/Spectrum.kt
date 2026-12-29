@@ -45,6 +45,27 @@ class Spectrum {
     /** Jestli skladba stojí na bicích: 0 klidný zpěv, 1 taneční hudba. */
     var drive = 0f
         private set
+    /**
+     * Nástup čehokoli výrazného: úderu, akordu i slabiky. Měří se proti nejsilnějším nástupům v téže skladbě,
+     * takže vyskočí k 1 i v písni bez bicích nebo stlačené na jednu hlasitost.
+     */
+    var pulse = 0f
+        private set
+    /** Hlasitost právě hraného místa roztažená mezi nejtišší a nejhlasitější místa posledních vteřin, 0 až 1. */
+    var swell = 0f
+        private set
+    /** Počet nástupů od začátku a síla posledního. */
+    var accents = 0
+        private set
+    var accent = 0f
+        private set
+    private val trace = FloatArray(BANDS) { QUIET }
+    private var rising = 0f
+    private var risen = RISE // nejsilnější nástup v poslední době
+    private var sinceAccent = 1f
+    private var fill = 0f
+    private var least = 0f
+    private var fullest = 0f
     private var leastDrive = 0f
     private var peakDrive = 1f
     private var clicks = 0f // virblů a činelů za sekundu
@@ -86,7 +107,7 @@ class Spectrum {
         low = if (room) 130f else LOW
         span = LOW * SPAN / low
         usual.fill(QUIET); mean.fill(1e-4f); drums.reset()
-        top = QUIET; short = QUIET; most = 0f; age = 0f
+        top = QUIET; short = QUIET; most = 0f; age = 0f; forget()
         drums.shallow = room
     }
 
@@ -116,7 +137,9 @@ class Spectrum {
     @Synchronized fun temper(pace: Int) { leastDrive = LEAST[pace - 1]; peakDrive = MOST[pace - 1]; drive = leastDrive }
 
     /** Nová skladba: měřítko se naučí znovu. */
-    @Synchronized fun reset() { drive = 0f; clicks = 0f; punch = 0f; age = 0f; top = QUIET; most = 0f; drums.reset() }
+    @Synchronized fun reset() { drive = 0f; clicks = 0f; punch = 0f; age = 0f; top = QUIET; most = 0f; drums.reset(); forget() }
+
+    private fun forget() { trace.fill(QUIET); risen = RISE; rising = 0f; least = 0f; fullest = 0f }
 
     /**
      * [pcm] je posledních pár desítek milisekund zvuku, 8 bitů kolem hodnoty 128. [span] je doba od minulého čtení.
@@ -215,6 +238,7 @@ class Spectrum {
             target[b] = ((0.72f * own + 0.3f * real) * gate).coerceIn(0f, 1f)
         }
         short += (loudest - short) * (1 - exp(-dt / 0.9f))
+        stir(db, dt)
 
         for (g in 0 until 3) {
             val a = max(1, (EDGE[g] / width).toInt()); val b = min(half - 1, (EDGE[g + 1] / width).toInt())
@@ -231,8 +255,37 @@ class Spectrum {
         for (i in 0 until WAVE) shape[i] = ((((pcm[start + i * (n / 2) / WAVE].toInt() and 255) - 128 - shift) / 128f) * gain).coerceIn(-1f, 1f)
     }
 
+    /** Najde nástupy podle toho, o kolik pásma naráz zesílila, a sleduje hlasitost. */
+    private fun stir(db: FloatArray, dt: Float) {
+        val fresh = trace[0] <= QUIET
+        var rise = 0f; var loud = 0f
+        for (b in 0 until BANDS) {
+            val above = (db[b] - top + 52).coerceAtLeast(0f)
+            loud += above
+            if (fresh) trace[b] = db[b]
+            val d = db[b] - trace[b]
+            rise += max(0f, d - 2) * min(1f, above / 14) * (if (b < 14) 2f else 1f)
+            trace[b] += d * (1 - exp(-dt / 0.05f))
+        }
+        rise /= BANDS; loud /= BANDS
+        risen = max(max(rise, RISE), risen * exp(-dt / 7))
+        sinceAccent += dt
+        val hit = ((rise / risen - 0.22f) / 0.5f).coerceIn(0f, 1f)
+        if (hit > rising) rising = hit
+        if (hit > 0.35f && sinceAccent > 0.15f) { accents++; accent = hit; sinceAccent = 0f } else if (sinceAccent < 0.06f) accent = max(accent, hit)
+        if (fresh) { fill = loud; least = loud - 3; fullest = loud + 3 }
+        fill += (loud - fill) * (1 - exp(-dt / (if (loud > fill) 0.04f else 0.12f)))
+        val away = dt / 6 * (fullest - least)
+        fullest = max(fill, fullest - away); least = min(fill, least + away)
+    }
+
     @Synchronized fun step(dt: Float, playing: Boolean) {
         time += dt
+        rising *= exp(-dt / 0.15f)
+        val strong = if (playing && heard) rising else 0f
+        pulse = if (strong > pulse) pulse + (strong - pulse) * (1 - exp(-dt / 0.02f)) else strong
+        val high = if (!playing) 0f else if (!heard) 0.4f + 0.15f * sin(time * 0.9f) else ((fill - least) / max(fullest - least, 4f)).coerceIn(0f, 1f)
+        swell += (high - swell) * (1 - exp(-dt / (if (high > swell) 0.05f + 0.13f * (1 - drive) else 0.18f + 0.15f * (1 - drive))))
         sinceHeard += dt
         if (sinceHeard > 1.2f) heard = false
         clicks *= exp(-dt / MEMORY)
@@ -276,7 +329,8 @@ class Spectrum {
         const val BANDS = 64
         const val WAVE = 128
         private const val SOFT = 0.12f
-        private val LEAST = floatArrayOf(0f, 0f, 0.1f, 0.45f, 0.7f)
+        private const val RISE = 0.9f // slabší nástup v dB je jen chvění tónu
+        private val LEAST = floatArrayOf(0f, 0f, 0.1f, 0.6f, 0.8f)
         private val MOST = floatArrayOf(0.15f, 0.4f, 0.85f, 1f, 1f)
         private const val MEMORY = 6f // za kolik sekund se pozná změna povahy skladby
         private const val QUIET = -90f

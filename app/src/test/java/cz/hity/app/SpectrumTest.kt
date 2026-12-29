@@ -97,6 +97,21 @@ class SpectrumTest {
         return 0.3f * breath * v
     }
 
+    /** Skladba stlačená na jednu hlasitost: hlas a kytara hrají pořád, akord přijde každých 0,6 s. */
+    @Test fun `nastupy vyskoci i bez bicich`() {
+        val s = Spectrum(); val pcm = ByteArray(1024); var peak = 0f; val rest = mutableListOf<Float>(); var most = 0f; var least = 1f; s.temper(2)
+        for (i in 0 until 60 * 15) {
+            for (k in pcm.indices) { val t = i / 60f + k / 44100f; val a = t % 0.6f; val n = (t / 0.6f).toInt()
+                val loud = if (n % 8 < 4) 1f else 0.45f; var v = 0.25f * voice(t); for (h in 1..6) v += 0.14f * exp(-5 * a) * sin(2 * PI.toFloat() * (196f + 33 * (n % 3)) * h * a)
+                pcm[k] = (128 + v * loud * 127).toInt().coerceIn(0, 255).toByte() }
+            s.hear(pcm, 44100, 1 / 60f, 0.1f); s.step(1 / 60f, true)
+            if (i > 300) { val a = (i / 60f) % 0.6f; if (a < 0.15f) peak = max(peak, s.pulse) else if (a > 0.45f) rest += s.pulse; most = max(most, s.swell); least = min(least, s.swell) }
+        }
+        assertTrue("nástup $peak, mezi nimi ${rest.average()}", peak > 0.6f && rest.average() < 0.25)
+        assertTrue("hlasitost $least až $most", most - least > 0.5f)
+        assertTrue("nástupů ${s.accents}", s.accents in 12..40)
+    }
+
     @Test fun `zpev je jemny a bici razne`() {
         fun run(plain: Boolean, pace: Int = 3, sound: (Float) -> Float): Pair<Spectrum, Float> {
             val s = Spectrum(); val pcm = ByteArray(1024); var most = 0f; var seen = 0; s.temper(pace)

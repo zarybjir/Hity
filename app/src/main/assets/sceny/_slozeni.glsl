@@ -21,7 +21,7 @@ void main() {
   if (uOn > .5) {
     c = mix(uBase, shown(blur(clamp(uv, .06, .94), 5.5)), .3 * exp(-max(away, 0.) / (.16 * uSize.y)));
     if (away < 0.) {
-      vec3 s = develop(uScene, uGlow, uv, uLight > .5 ? uDark : -1.);
+      vec3 s = develop(uScene, uGlow, uv, uLight > .5 ? uDark : uDark > .5 ? -1. : -2.);
       if (uDark > .5 && uLight < .5) s = 1. - (1. - s) * (1. - .28 * max(blur(uv, 2.) - uBase, 0.)) * (1. - .28 * max(blur(uv, 4.) - uBase, 0.)); // záře na tmavém stole
       c = mix(c, s, smoothstep(0., uEdge, -away));
     }

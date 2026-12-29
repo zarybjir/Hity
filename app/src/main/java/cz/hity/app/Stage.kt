@@ -118,6 +118,8 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
 
         private val row = ByteBuffer.allocateDirect(4 * ROWS).order(ByteOrder.nativeOrder())
         private val hits = FloatArray(4 * 8) { if (it % 4 == 0) 9f else 0f }
+        private val waves = FloatArray(3 * 6) { if (it % 3 == 0) 9f else 0f } // stáří, síla a barva vln pod sklem
+        private var heardAccents = 0
         private var next = 0
         private var count = 0
         private var turns = 0f // kolik úderů obraz pootočilo, slabé se počítají jen zčásti
@@ -334,7 +336,8 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
                 // Telefon, který nestíhá, počítá menší obraz.
                 pace += (passed - pace) * 0.03f
                 checked += dt
-                var budget = budgets[play.motif] ?: if (play.idle) 160_000f else 480_000f
+                if (!play.idle) beat.frames = (1 / max(pace, 0.001f)).toInt()
+                var budget = budgets[play.motif] ?: if (play.idle) 160_000f else min(480_000f, (budgets.values.minOrNull() ?: 480_000f) * 1.4f) // slabší telefon nezačíná pokaždé znovu od nejostřejšího
                 if (checked > 1.5f && pace > 0.024f && !play.idle && budget > 130_000) { budget *= 0.7f; budgets[play.motif] = budget; checked = 0f }
                 val scale = min(1f, sqrt(budget / (bw * bh)))
                 val tw = (bw * scale / 8).toInt() * 8 + 8; val th = (bh * scale / 8).toInt() * 8 + 8
@@ -365,6 +368,10 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
             glUniform1f(place(table, "uEdge"), 14 * dp)
             glUniform1f(place(table, "uOn"), if (scenes) 1f else 0f)
             glUniform1f(place(table, "uLevel"), sound.level)
+            val stir = STIR[play.pace - 1]
+            glUniform1f(place(table, "uPulse"), if (play.idle) 0f else sound.pulse * stir); glUniform1f(place(table, "uSwell"), if (play.idle) 0.5f else sound.swell)
+            glUniform2f(place(table, "uMid"), (s.x - s.box.left) / bw, 1 - (s.y - s.box.top) / bh); glUniform2f(place(table, "uShape"), bw / min(bw, bh), bh / min(bw, bh))
+            glUniform3fv(place(table, "uWaves"), 6, waves, 0)
             glDrawArrays(GL_TRIANGLES, 0, 3)
         }
 
@@ -372,18 +379,29 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
         private fun listen(sound: Spectrum, dt: Float) {
             time += dt
             for (i in 0 until 8) hits[4 * i] += dt
-            if (sound.hits != seen) {
-                seen = sound.hits
+            for (i in 0 until 6) waves[3 * i] += dt
+            val stir = STIR[play.pace - 1]
+            val hit = sound.hits != seen; val rise = sound.accents != heardAccents
+            if (rise) {
+                heardAccents = sound.accents
+                val i = (0 until 6).maxByOrNull { waves[3 * it] } ?: 0
+                waves[3 * i] = 0f; waves[3 * i + 1] = sound.accent * stir; waves[3 * i + 2] = sound.parts[2]
+            }
+            // Kopák a nástup přichází často spolu, počítají se jako jeden úder.
+            if (hit) seen = sound.hits
+            if ((hit || rise) && (0 until 8).all { hits[4 * it] > 0.12f }) {
+                val power = max(if (hit) sound.power[0] else 0f, if (rise) sound.accent * stir else 0f)
                 count++
-                turns += sound.power[0]
+                turns += power
                 hits[4 * next] = 0f
-                hits[4 * next + 1] = max(0.55f, min(1f, 0.35f + 0.5f * sound.parts[0])) * sound.power[0]
+                hits[4 * next + 1] = max(0.55f, min(1f, 0.35f + 0.5f * sound.parts[0])) * min(1f, power)
                 hits[4 * next + 2] = 1 + Random.nextFloat() * 50
                 hits[4 * next + 3] = (count % 4).toFloat()
                 next = (next + 1) % 8
             }
             spin += (floor(turns) - spin) * (1 - exp(-dt / 0.12f))
-            move += dt * PACE[play.pace - 1] * (0.25f + 1.5f * sound.parts[0] * (0.4f + 0.6f * sound.energy) + 0.5f * sound.parts[1])
+            // Mezi údery se obraz skoro zastaví a s hudbou vyrazí, jinak by jeho vlastní pohyb rytmus zakryl.
+            move += dt * PACE[play.pace - 1] * (0.12f + 1.1f * sound.swell * sound.swell + 4f * stir * sound.pulse)
             part += dt * 45
             while (part >= 1) { part -= 1; line = (line + 1) % ROWS; store(sound) }
             store(sound)
@@ -393,7 +411,7 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
             for (k in 0 until ROWS) {
                 val q = k * (Spectrum.BANDS - 1f) / (ROWS - 1); val a = q.toInt(); val b = min(Spectrum.BANDS - 1, a + 1); val u = q - a
                 fun put(i: Int, v: Float) = row.put(4 * k + i, (255 * v.coerceIn(0f, 1f)).toInt().toByte())
-                put(0, sound.bands[a] * (1 - u) + sound.bands[b] * u)
+                put(0, (sound.bands[a] * (1 - u) + sound.bands[b] * u) * (0.6f + 0.3f * sound.swell + 0.4f * sound.pulse))
                 put(1, 0.5f + 0.5f * sound.wave[k])
                 put(2, sound.caps[a] * (1 - u) + sound.caps[b] * u)
                 put(3, sound.soft[a] * (1 - u) + sound.soft[b] * u)
@@ -452,6 +470,7 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
         const val SCENES = "vizualizace"
         private const val ROWS = 128
         private val PACE = floatArrayOf(0.6f, 0.75f, 0.95f, 1.1f, 1.25f) // rychlost pohybu podle švihu skladby
+        private val STIR = floatArrayOf(0.4f, 0.6f, 0.85f, 1f, 1.15f) // jak rázně obrazem hne nástup
         private const val LIGHT = "// SVETLO"
         private val SAMPLERS = arrayOf("uAudio", "uPrev", "uDye", "uFlow")
         private val COLORS = arrayOf("uA", "uB", "uC", "uD")

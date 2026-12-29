@@ -104,7 +104,7 @@ class Probe(ctx: Context, private val beat: Beat) {
         }
         val low = area.bottom
         if (tune == null) {
-            line(canvas, x, low - 22 * dp, area.width(), "Zkouška: $state", 15 * dp, CREAM)
+            line(canvas, x, low - 22 * dp, area.width(), "Zkouška: $state" + if (beat.frames > 0) ", obraz ${beat.frames} snímků za sekundu" else "", 15 * dp, CREAM)
             line(canvas, x, low - 7 * dp, area.width(), "Zachyceno: " + NAMES.indices.joinToString { "${NAMES[it]} ${totals[it]}" }, 13 * dp, GREY)
         } else {
             val name = if (tune.over) "konec, obraz zdržen o ${beat.delay} ms" else Score.part(time)?.let { "hraje " + it.name } ?: "začíná"

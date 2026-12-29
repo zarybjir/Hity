@@ -56,6 +56,9 @@ class Beat(private val ctx: Context) {
     @Volatile var delay = prefs.getInt(DELAY, 20)
         set(v) { field = v.coerceIn(0, 250); prefs.edit().putInt(DELAY, field).apply() }
 
+    /** Kolik snímků za sekundu telefon naposled zvládal s vizualizací, 0 neznámo. */
+    @Volatile var frames = 0
+
     private var silentSince = 0L
     private var checkedAt = 0L
     private var music = false
