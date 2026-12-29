@@ -35,6 +35,7 @@ class MainActivity : Activity() {
     private var lights: Switch? = null
     private var permit: View? = null
     private lateinit var frame: FrameLayout
+    private lateinit var content: View
     private val list by lazy { Cards.parse(assets.open("skladby.csv").bufferedReader().use { it.readText() }) }
     private val prefs by lazy { getSharedPreferences("nastaveni", MODE_PRIVATE) }
     private val game by lazy { round ?: Game().also { round = it } }
@@ -46,7 +47,8 @@ class MainActivity : Activity() {
         if (prefs.getBoolean(Stage.SCENES, true)) Shaders.prepare(this)
         page = Page.entries[state?.getInt(PAGE) ?: 0]
         frame = FrameLayout(this).apply { dp(9).let { setPadding(it, it, it, it) } } // obsah nezasahuje na hranu skla
-        setContentView(FrameLayout(this).apply { addView(Glass(context) { null }); addView(frame) })
+        content = FrameLayout(this).apply { addView(Glass(context) { null }); addView(frame) }
+        setContentView(content)
         window.decorView.fullscreen()
         open(page)
         Updater.listener = { t -> runOnUiThread { say(t) } }
@@ -168,6 +170,7 @@ class MainActivity : Activity() {
             addView(label("Přehrávaná část", 17f, CREAM, true), wide(dp(10)))
             addView(segment(listOf("Celá skladba", "Úsek ${Player.SECONDS} s"), if (Player.part(context)) 1 else 0) { Player.part(context, it == 1) }, wide(dp(8)))
             addView(label("Úsek obvykle obsahuje refrén.", 14f, SOFT_CREAM), wide(dp(6)))
+            if (Player.hasYoutube(context)) toggle(this, "YouTube Premium", "Po spuštění skladby se přehrávač minimalizuje a hraje na pozadí. Bez předplatného by ztichl.", Player.premium(context)) { Player.premium(context, it) }
             toggle(this, "Žetony", "Bonus za interpreta a název ve hře na zařízení. Platí od další hry.", prefs.getBoolean(BONUS, true)) { prefs.edit().putBoolean(BONUS, it).apply() }
         }, panel(Pic.Kind.LIGHT, "Vizualizace") {
             toggle(this, "Obraz pod sklem", "Bez něj zůstane jen barva stolu.", prefs.getBoolean(Stage.SCENES, true)) {
@@ -260,6 +263,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         showPermit()
+        content.visibility = if (Cover.visible) View.INVISIBLE else View.VISIBLE // pod stolem se nic nekreslí
         if (after == null) uncover()
     }
 
@@ -277,6 +281,7 @@ class MainActivity : Activity() {
     }
 
     private fun handle(intent: Intent) {
+        if (intent.getBooleanExtra(UNDER, false)) return // jen vystřídala přehrávač pod stolem
         Cover.hide(this)
         if (intent.getBooleanExtra(SCAN, false)) {
             intent.removeExtra(SCAN)
@@ -395,6 +400,7 @@ class MainActivity : Activity() {
 
     companion object {
         const val SCAN = "scan"
+        const val UNDER = "podStolem"
         private const val PAGE = "stranka"
         private const val FILTER = "vyber"
         private var table: Table? = null

@@ -18,6 +18,7 @@ void main() {
   vec2 g = gl_FragCoord.xy, uv = (g - uBox.xy) / (uBox.zw - uBox.xy);
   float under = uBox.y < 1. ? -1e4 : uBox.y - g.y, over = uBox.w > uSize.y - 1. ? -1e4 : g.y - uBox.w, away = max(under, over);
   vec3 c = mix(uBase, uA, uLevel * .14 * (1. - uv.y * .5)); // vypnutá vizualizace nechá jen barvu stolu
+  if (uOn < .5) { finger((uv - uMid) * uShape); c = 1. - (1. - c) * (1. - uA * .4 * min(tap, 1.3)); }
   if (uOn > .5) {
     c = mix(uBase, shown(blur(clamp(uv, .06, .94), 5.5)), .3 * exp(-max(away, 0.) / (.16 * uSize.y)));
     if (away < 0.) {

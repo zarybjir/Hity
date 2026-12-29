@@ -70,6 +70,9 @@ Automatické rozpoznání řečené odpovědi, iPhone, přihlášení ke Spotify
 - 2026-12-29: na přání uživatele přibylo 500 skladeb (50 českých, 450 světových), čísla 511 až 1010. Starší kartičky mají stejná čísla i místo na arších. Začátek úseku se vybírá tak, aby ležel v pauze ve všech běžných délkách nahrávky. U 20 nových skladeb nejde určit, hrají od začátku.
 - 2026-12-29: na přání uživatele žádná skladba v režimu úseku nehraje od začátku. Kde nejde určit pauza před refrénem, začíná kolem třetiny. Vyřazená skladba Na shledanou v lepších časech, její číslo 649 zůstává volné, aby se nezměnila čísla ostatních kartiček.
 - 2026-12-29: na tabletu byl vidět spodní panel a za ním přehrávač. Menu i stůl teď zabírají celou obrazovku a lišty jsou skryté, vrátí je přejetí od okraje. Ověřeno v emulátoru Androidu 11 s náhradním panelem a přehrávačem. Přehrávač dál běží pod stolem: hraní na pozadí umí YouTube Music jen s Premium a skryté napojení na něj oficiálně neexistuje.
+- 2026-12-29: na přání uživatele je v nastavení volba YouTube Premium. Zapnutá po spuštění skladby přehrávač minimalizuje a pod stolem zůstane jen hra. Výchozí je vypnuto, bez předplatného by přehrávač na pozadí ztichl. Když se to stane, aplikace ho sama vrátí. Ověřeno v emulátoru s náhradním přehrávačem.
+- 2026-12-29: na přání uživatele stůl reaguje na dotyk mimo kartičky. Obraz se pod prstem vyboulí a rozzáří svou barvou, klepnutí pošle vlnu, částice uhýbají a do kapaliny prst pouští barvu. V paletě se rozsvítí sklo v barvě hráče. Odkrytou kartičku zvětší nebo zmenší jen klepnutí na ni.
+- 2026-12-29: na přání uživatele je předání tahu výraznější. Paleta naskočí nad stálý jas a do půl sekundy se na něj usadí.
 
 ## Později
 - Jména hráčů, výběr podle počtu zhlédnutí, bodování, verze pro iPhone.

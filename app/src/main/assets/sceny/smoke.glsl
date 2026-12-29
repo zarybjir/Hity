@@ -7,6 +7,7 @@ vec3 scene(vec2 p, vec2 uv) {
 // TELO 9000
 void spot(float i) { vec3 h = rnd(i); float w = wide(); at = vec2((h.x * 2. - 1.) * w, (h.y - .5) * 2. * tall()); vec2 v = textureLod(uFlow, uv0(at), 0.).xy; vec3 d = textureLod(uDye, uv0(at), 2.).rgb; at += v * .12 * (h.z - .5) + .015 * vec2(sin(uMove + h.z * 60.), cos(uMove * .8 + h.y * 60.)); float z = h.z * h.z * h.z; size = .0010 + .010 * z * z; light = (d * .8 + glow(h.x) * .025) * (.3 + 2.2 * uPart.z + .8 * uBlow.x) * .000018 / (size * size); soft_ = .2; }
 // TOK .5 26.
+#define PAINT(t) (glow((t) * .25) * .7)
 vec2 blot(vec4 h) { return vec2((hash(h.z) * 2. - 1.) * span().x * .3, (hash(h.z + 3.) - .5) * .4); }
 vec4 jet(float k) { float s = mod(k, 2.) < .5 ? -1. : 1., t = uMove * .19 + k * 1.9 + uSeed; return vec4(s * span().x * .47, (k < 2. ? .14 : -.14) + .12 * sin(t), -s, .5 * sin(t * 1.6)); }
 vec2 push(vec2 p) { vec2 f = vec2(0); for (int i = 0; i < 4; i++) { float k = float(i); vec4 j = jet(k); vec2 q = p - j.xy; float v = band(.07 + .19 * k); f += j.zw * (7. + 34. * v * v) * exp(-dot(q, q) * 160.); } for (int i = 0; i < 8; i++) { vec4 h = uHits[i]; if (h.x > .12) continue; vec2 q = p - blot(h); f += q * 480. * h.y * exp(-dot(q, q) * 70.); } return f; }

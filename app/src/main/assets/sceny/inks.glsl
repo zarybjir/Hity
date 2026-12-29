@@ -7,6 +7,7 @@ vec3 scene(vec2 p, vec2 uv) {
 // TELO 900 inkoust
 void spot(float i) { vec3 h = rnd(i + floor(uSeed * 100.)); float w = wide(); if (h.z < .3) return; at = vec2((h.x * 2. - 1.) * w, (h.y - .5) * 2. * tall()); vec3 d = textureLod(uDye, (at * min(uRes.x, uRes.y) + uCenter) / uRes, 4.).rgb; at += .02 * vec2(sin(uMove * .3 + h.z * 50.), cos(uMove * .23 + h.x * 40.)); float near = smoothstep(.01, .25, dot(d, vec3(.33))); size = (.0012 + .010 * pow(h.z, 9.)) * near * (.6 + .8 * band(h.x)); vec3 c = pick(floor(h.y * 40.)); light = mix(c * c, vec3(1), .12); soft_ = -1.; if (near < .3) at = vec2(9); }
 // TOK .10 24.
+#define PAINT(t) stain(t)
 vec3 stain(float t) { vec3 c = pick(floor(t)); return min(-log(max(c * c, .012)), 3.4) * .62; } // co barva z bílého světla pohltí
 
 vec4 jet(float k) { float t = uMove * .13 + k * 2.4 + uSeed; vec2 s = span() * .5; float up = mod(k, 2.) < .5 ? 1. : -1.; return vec4(s.x * (-.72 + .48 * k + .12 * sin(t * 1.3)), -up * (.34 + .06 * sin(t)), .9 * sin(t * 1.7 + k), up); }

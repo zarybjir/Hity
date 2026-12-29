@@ -65,6 +65,17 @@ class Stage(private val ctx: Context) : TextureView(ctx), TextureView.SurfaceTex
         if (isAttachedToWindow) { if (song == null) beat.stop() else beat.start() }
     }
 
+    /** Prst na stole, místo je v pixelech plochy. */
+    private class Finger { @Volatile var id = -1; @Volatile var toX = 0f; @Volatile var toY = 0f; @Volatile var fresh = false; var x = 0f; var y = 0f; var vx = 0f; var vy = 0f; var press = 0f; var age = 9f; var seed = 0f }
+    private val fingers = List(6) { Finger() }
+
+    /** Prst se dotkl obrazu nebo se po něm posunul. */
+    fun touch(id: Int, x: Float, y: Float, down: Boolean) {
+        val f = if (down) fingers.filter { it.id < 0 }.maxByOrNull { it.age } else fingers.firstOrNull { it.id == id }
+        f?.apply { toX = x; toY = y; if (down) { this.id = id; fresh = true } }
+    }
+    fun lift(id: Int) { fingers.forEach { if (it.id == id) it.id = -1 } }
+
     /** Bez určení je vizualizace přes celou plochu. */
     fun space(box: RectF, x: Float, y: Float, card: Float) {
         val s = space
@@ -73,6 +84,10 @@ class Stage(private val ctx: Context) : TextureView(ctx), TextureView.SurfaceTex
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); if (!play.idle) beat.start() }
     override fun onDetachedFromWindow() { beat.stop(); super.onDetachedFromWindow() }
+
+    /** Zakrytá obrazovka se nekreslí, jinak by pod stolem dál běžel obraz menu. */
+    @Volatile private var awake = true
+    override fun onVisibilityAggregated(isVisible: Boolean) { super.onVisibilityAggregated(isVisible); awake = isVisible }
 
     override fun onSurfaceTextureAvailable(s: SurfaceTexture, w: Int, h: Int) { painter = Painter(s, w, h).also { it.start() } }
     override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) { painter?.let { it.width = w; it.height = h } }
@@ -119,6 +134,9 @@ class Stage(private val ctx: Context) : TextureView(ctx), TextureView.SurfaceTex
         private val row = ByteBuffer.allocateDirect(4 * ROWS).order(ByteOrder.nativeOrder())
         private val hits = FloatArray(4 * 8) { if (it % 4 == 0) 9f else 0f }
         private val waves = FloatArray(3 * 6) { if (it % 3 == 0) 9f else 0f } // stáří, síla a barva vln pod sklem
+        private val touches = FloatArray(4 * 6) { if (it % 4 == 3) 9f else 0f } // místo, síla a stáří dotyku ve scéně
+        private val starts = FloatArray(4 * 6) // kde dotyk začal
+        private val slides = FloatArray(4 * 6) // rychlost a náhodné číslo dotyku
         private var heardAccents = 0
         private var next = 0
         private var count = 0
@@ -139,6 +157,7 @@ class Stage(private val ctx: Context) : TextureView(ctx), TextureView.SurfaceTex
                 open()
                 var last = SystemClock.elapsedRealtimeNanos()
                 while (run) {
+                    if (!awake && drawing) { sleep(60); last = SystemClock.elapsedRealtimeNanos(); continue }
                     val begin = SystemClock.elapsedRealtimeNanos()
                     val passed = (begin - last) / 1e9f
                     last = begin
@@ -302,6 +321,7 @@ class Stage(private val ctx: Context) : TextureView(ctx), TextureView.SurfaceTex
             val full = RectF(0f, 0f, width.toFloat(), height.toFloat())
             val s = space ?: Space(full, full.centerX(), full.centerY(), min(full.width(), full.height()) * 0.16f)
             val bw = max(16f, s.box.width()); val bh = max(16f, s.box.height())
+            feel(s, min(bw, bh), dt)
             if (scenes) {
                 // Telefon, který nestíhá, počítá menší obraz.
                 if (settle > 0) settle-- else pace += (passed - pace) * 0.03f // zdržení při výměně scény není slabost telefonu
@@ -342,7 +362,22 @@ class Stage(private val ctx: Context) : TextureView(ctx), TextureView.SurfaceTex
             glUniform1f(place(table, "uPulse"), if (play.idle) 0f else sound.pulse * stir); glUniform1f(place(table, "uSwell"), if (play.idle) 0.5f else sound.swell)
             glUniform2f(place(table, "uMid"), (s.x - s.box.left) / bw, 1 - (s.y - s.box.top) / bh); glUniform2f(place(table, "uShape"), bw / min(bw, bh), bh / min(bw, bh))
             glUniform3fv(place(table, "uWaves"), 6, waves, 0)
+            glUniform4fv(place(table, "uTouch"), 6, touches, 0); glUniform4fv(place(table, "uSlide"), 6, slides, 0)
             glDrawArrays(GL_TRIANGLES, 0, 3)
+        }
+
+        /** Pohyb prstů převede do souřadnic scény. Po zvednutí stisk krátce doznívá. */
+        private fun feel(s: Space, unit: Float, dt: Float) = fingers.forEachIndexed { i, f ->
+            if (f.fresh) { f.fresh = false; f.x = f.toX; f.y = f.toY; f.vx = 0f; f.vy = 0f; f.age = 0f; f.press = 0f; f.seed = Random.nextFloat(); starts[4 * i] = (f.x - s.x) / unit; starts[4 * i + 1] = (s.y - f.y) / unit } else f.age += dt
+            val k = 1 - exp(-dt / 0.045f)
+            val dx = (f.toX - f.x) * k; val dy = (f.toY - f.y) * k
+            f.x += dx; f.y += dy
+            if (dt > 0) { val q = 1 - exp(-dt / 0.06f); f.vx += ((dx / dt / unit).coerceIn(-3f, 3f) - f.vx) * q; f.vy += ((-dy / dt / unit).coerceIn(-3f, 3f) - f.vy) * q }
+            // Rychlé klepnutí má dost času, aby bylo vidět.
+            val held = f.id >= 0 || f.age < 0.12f
+            f.press += ((if (held) 1f else 0f) - f.press) * (1 - exp(-dt / if (held) 0.05f else 0.3f))
+            touches[4 * i] = (f.x - s.x) / unit; touches[4 * i + 1] = (s.y - f.y) / unit; touches[4 * i + 2] = f.press; touches[4 * i + 3] = f.age
+            slides[4 * i] = f.vx; slides[4 * i + 1] = f.vy; slides[4 * i + 2] = f.seed
         }
 
         /** Zapíše zvuk do obrázku: řádek je okamžik, stejně velký kousek historie přibude za stejný čas. */
@@ -430,6 +465,7 @@ class Stage(private val ctx: Context) : TextureView(ctx), TextureView.SurfaceTex
             glUniform3f(place(p, "uPart"), sound.parts[0], sound.parts[1], sound.parts[2])
             glUniform3f(place(p, "uBlow"), sound.blows[0] * sound.power[0], sound.blows[1] * sound.power[1], sound.blows[2] * sound.power[2])
             glUniform4fv(place(p, "uHits"), 8, hits, 0)
+            glUniform4fv(place(p, "uTouch"), 6, touches, 0); glUniform4fv(place(p, "uSlide"), 6, slides, 0); glUniform4fv(place(p, "uFrom"), 6, starts, 0)
             color(p, "uBase", play.look.base)
             play.look.colors.forEachIndexed { i, c -> color(p, COLORS[i], c) }
         }

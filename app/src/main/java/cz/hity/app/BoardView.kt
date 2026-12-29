@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -119,6 +120,11 @@ class BoardView(context: Context, private val table: Table, private val facing: 
     private val box0 = RectF() // deska právě kresleného hráče
     /** Světlo v desce hráče na tahu, nejsilnější u hran. */
     private val lamps = List(8) { val c = Mark.color(it) and 0xFFFFFF; LinearGradient(0f, 0f, 0f, 1f, intArrayOf(c or (0xD8 shl 24), c or (0x78 shl 24), c or (0x70 shl 24), c or (0xC0 shl 24)), floatArrayOf(0f, 0.3f, 0.65f, 1f), Shader.TileMode.CLAMP) }
+    private val drops = List(8) { val c = Mark.color(it) and 0xFFFFFF; RadialGradient(0f, 0f, 1f, intArrayOf(0xE0FFFFFF.toInt(), c or (0xB0 shl 24), c or (0x40 shl 24), c), floatArrayOf(0f, 0.22f, 0.6f, 1f), Shader.TileMode.CLAMP) }
+    /** Dotyk na paletě mimo kartičky, vizualizace si své dotyky řeší sama. */
+    private class Press(val id: Int, var x: Float, var y: Float) { var held = true; var age = 0f; var power = 0f }
+    private val presses = mutableListOf<Press>()
+    private var hand = -1 // prst, který drží hádanou kartičku
     private val gloss = LinearGradient(0f, -0.5f, 0f, 0.5f, 0x40FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
 
     /** Po změně volby světel v nabídce. */
@@ -228,22 +234,52 @@ class BoardView(context: Context, private val table: Table, private val facing: 
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        val t = blind
-        if (t == null) {
-            // Klepnutí odkrytou kartičku znovu zvětší nebo zmenší.
-            if (e.actionMasked == MotionEvent.ACTION_DOWN && flipAt > 0) SystemClock.uptimeMillis().let { bigTill = if (it < bigTill) it else it + 5000 }
-            return true
-        }
-        val turned = seat.index == 1
-        val x = if (turned) width - e.x else e.x
-        val y = if (turned) height - e.y else e.y
+        val i = e.actionIndex
+        val id = e.getPointerId(i)
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> if (abs(x - t.x) < card * 0.65f && abs(y - t.y) < card * 0.65f) { dragging = true; move(t, x, y) }
-            MotionEvent.ACTION_MOVE -> if (dragging) move(t, x, y)
-            MotionEvent.ACTION_UP -> if (dragging) { move(t, x, y); dragging = false; if (over) toss(t) else if (open > 0.5f) drop(t) else home(t) }
-            MotionEvent.ACTION_CANCEL -> if (dragging) { dragging = false; home(t) }
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                if (i == 0 && e.pointerCount == 1) release() // předchozí dotyk mohl skončit bez oznámení
+                begin(id, e.getX(i), e.getY(i))
+            }
+            MotionEvent.ACTION_MOVE -> for (k in 0 until e.pointerCount) {
+                val p = e.getPointerId(k); val x = e.getX(k); val y = e.getY(k)
+                if (dragging && p == hand) blind?.let { move(it, own(x, width), own(y, height)) } else {
+                    stage.touch(p, x, y, false)
+                    presses.forEach { if (it.held && it.id == p) { it.x = x; it.y = y } }
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (dragging && id == hand) {
+                dragging = false
+                blind?.let { t -> move(t, own(e.getX(i), width), own(e.getY(i), height)); if (over) toss(t) else if (open > 0.5f) drop(t) else home(t) }
+            } else release(id)
+            MotionEvent.ACTION_CANCEL -> { if (dragging) { dragging = false; blind?.let { home(it) } }; release() }
         }
         return true
+    }
+
+    /** Souřadnice z pohledu hráče na tahu. */
+    private fun own(v: Float, size: Int) = if (seat.index == 1) size - v else v
+
+    private fun release(id: Int? = null) { if (id == null) (0..31).forEach { stage.lift(it) } else stage.lift(id); presses.forEach { if (id == null || it.id == id) it.held = false } }
+
+    /** Prst vezme hádanou kartičku, zvětší odkrytou, nebo se dotkne stolu. */
+    private fun begin(id: Int, x: Float, y: Float) {
+        val t = blind
+        val mx = own(x, width); val my = own(y, height)
+        if (t != null && abs(mx - t.x) < card * 0.65f && abs(my - t.y) < card * 0.65f) {
+            if (!dragging) { hand = id; dragging = true; move(t, mx, my) }
+            return
+        }
+        for (s in seats) {
+            val sx = if (s.index == 1) width - x else x; val sy = if (s.index == 1) height - y else y
+            val shown = if (t == null && flipAt > 0 && table.phase != Table.Phase.PLACING) seat.rows.flatten().getOrNull(table.place) else null
+            // Odkrytou kartičku klepnutí znovu zvětší nebo zmenší, stejně tak její obraz u soupeře.
+            val hit = shown != null && if (s === seat) (s.size * 0.5f * (1 + max(0f, min(2.1f, card * 1.3f / s.size) - 1) * pop)).let { r -> abs(sx - shown.x.coerceIn(r, max(r, width - r))) < r && abs(sy - shown.y.coerceIn(r, max(r, height - r))) < r }
+                else pop > 0.5f && abs(sx - width / 2f) < card * 0.65f && abs(sy - (zoneTop + zoneBottom) / 2) < card * 0.65f
+            if (hit) { SystemClock.uptimeMillis().let { bigTill = if (it < bigTill) it else it + 5000 }; return }
+            if (s.rows.any { r -> r.any { abs(sx - it.x) < s.size * 0.46f && abs(sy - it.y) < s.size * 0.46f } }) return
+        }
+        if (y in space.top..space.bottom) stage.touch(id, x, y, true) else presses += Press(id, x, y)
     }
 
     /** Kartička je kousek nad prstem, aby na ni bylo vidět. */
@@ -328,6 +364,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
 
         for (s in seats) turned(canvas, s) {
             zone(canvas, s, level, now)
+            pressed(canvas, s, dt)
             coins(canvas, s, now)
             if (s === seat && gapRow >= 0) gap(canvas, s)
             leaving?.takeIf { it.first === s }?.let { (_, t) ->
@@ -447,7 +484,16 @@ class BoardView(context: Context, private val table: Table, private val facing: 
             fill.color = Color.BLACK; fill.shader = light; fill.alpha = (255 * power).toInt()
             canvas.drawRoundRect(box, c, c, fill)
             fill.shader = null; fill.alpha = 255
-            stroke.color = color; stroke.alpha = (255 * k).toInt(); stroke.strokeWidth = card * 0.05f
+            // Při předání tahu se paleta na okamžik rozsvítí víc, než jak pak svítí celý tah.
+            val f = rim.flare(q)
+            if (f > 0) {
+                stroke.color = color; stroke.alpha = (44 * f).toInt()
+                for (i in 1..7) { stroke.strokeWidth = p * i * 2.6f * (0.5f + 0.5f * f); canvas.drawRoundRect(box, c, c, stroke) }
+                fill.color = blend(color, Color.WHITE, 0.5f); fill.alpha = (225 * f).toInt()
+                canvas.drawRoundRect(box, c, c, fill)
+                fill.alpha = 255
+            }
+            stroke.color = blend(color, Color.WHITE, 0.6f * f); stroke.alpha = (255 * k).toInt(); stroke.strokeWidth = card * (0.05f + 0.05f * f)
             canvas.drawRoundRect(box, c, c, stroke)
             stroke.color = Color.WHITE; stroke.alpha = (200 * power).toInt(); stroke.strokeWidth = card * 0.014f
             canvas.drawRoundRect(box, c, c, stroke)
@@ -455,6 +501,34 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         stroke.color = Color.BLACK; stroke.shader = EDGE; stroke.alpha = if (active) 255 else 170; stroke.strokeWidth = card * 0.016f
         canvas.drawRoundRect(box, c, c, stroke)
         stroke.shader = null; stroke.alpha = 255
+    }
+
+    private fun blend(a: Int, b: Int, k: Float) = Color.rgb((Color.red(a) + (Color.red(b) - Color.red(a)) * k).toInt(), (Color.green(a) + (Color.green(b) - Color.green(a)) * k).toInt(), (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * k).toInt())
+
+    /** Světlo pod prstem ve skle palety a kruh, který se od klepnutí rozběhne. Leží pod kartičkami. */
+    private fun pressed(canvas: Canvas, s: Seat, dt: Float) {
+        val color = (if (facing) s.index else table.turn) % drops.size
+        val i = presses.iterator()
+        while (i.hasNext()) {
+            val f = i.next()
+            if (facing && (f.y < height / 2f) != (s.index == 1)) continue
+            f.age += dt
+            val on = f.held || f.age < 0.12f
+            f.power += ((if (on) 1f else 0f) - f.power) * min(1f, dt * if (on) 20 else 4)
+            if (!on && f.power < 0.02f && f.age > 1) { i.remove(); continue }
+            val x = if (s.index == 1) width - f.x else f.x; val y = if (s.index == 1) height - f.y else f.y
+            val r = card * (0.42f + 0.25f * f.power)
+            shine.setScale(r, r); shine.postTranslate(x, y)
+            fill.color = Color.BLACK; fill.shader = drops[color].apply { setLocalMatrix(shine) }; fill.alpha = (255 * f.power).toInt()
+            canvas.drawCircle(x, y, r, fill)
+            fill.shader = null; fill.alpha = 255
+            val k = 1 - f.age / 0.8f
+            if (k > 0) {
+                stroke.color = blend(Mark.color(color), Color.WHITE, 0.5f)
+                for (n in 1..3) { stroke.alpha = (110 * k * k).toInt(); stroke.strokeWidth = card * 0.022f * n * n; canvas.drawCircle(x, y, card * (0.15f + 1.7f * f.age), stroke) }
+                stroke.alpha = 255
+            }
+        }
     }
 
     private fun shade(canvas: Canvas, k: Float) {

@@ -58,7 +58,7 @@ object Cover {
         controls.addView(ctx.button("Pustit znovu", 0, CREAM, replay), wide(ctx.dp(12)))
         controls.addView(ctx.button("Další kartička", CREAM, INK) { back(ctx, true) }, wide(ctx.dp(24)))
         val row = LinearLayout(ctx)
-        row.addView(ctx.button("Zobrazit přehrávač", 0, CREAM) { hide(ctx) }.apply { textSize = 15f }, share(0))
+        row.addView(ctx.button("Zobrazit přehrávač", 0, CREAM) { Player.front(ctx); hide(ctx) }.apply { textSize = 15f }, share(0))
         row.addView(ctx.button("Zavřít", 0, CREAM) { back(ctx, false) }.apply { textSize = 15f }, share(ctx.dp(12)))
         controls.addView(row, wide(ctx.dp(12)))
 
@@ -196,7 +196,7 @@ object Cover {
             }
             val probe = switch({ if (board.probe != null) "Ukončit zkoušku zvuku" else "Zkouška zvuku" }) { board.probe(board.probe == null); pill.visibility = View.GONE; resume() }
             val tune = ctx.button("Testovací skladba", 0, CREAM) { menu.visibility = View.GONE; pill.visibility = View.GONE; board.tune() }
-            listOf(scenes, lights, turn, part, probe, tune, ctx.button("Zobrazit přehrávač", 0, CREAM) { hide(ctx) }, ctx.button("Ukončit hru", 0, CREAM) { end() }).chunked(2).forEach { part ->
+            listOf(scenes, lights, turn, part, probe, tune, ctx.button("Zobrazit přehrávač", 0, CREAM) { Player.front(ctx); hide(ctx) }, ctx.button("Ukončit hru", 0, CREAM) { end() }).chunked(2).forEach { part ->
                 val row = LinearLayout(ctx).apply { isBaselineAligned = false }
                 part.forEachIndexed { i, b -> b.textSize = 15f; b.minHeight = 0; b.setPadding(ctx.dp(8), 0, ctx.dp(8), 0); row.addView(b, share(if (i == 0) 0 else ctx.dp(12)).apply { height = ctx.dp(52) }) }
                 list.addView(row, wide(ctx.dp(8)))

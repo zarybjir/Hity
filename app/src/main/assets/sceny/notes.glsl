@@ -13,6 +13,7 @@ vec3 scene(vec2 p, vec2 uv) {
   return c;
 }
 // TOK .34 20.
+#define PAINT(t) stain(t)
 vec3 stain(float t) { vec3 c = pick(floor(t)); return min(-log(max(c * c, .012)), 3.4) * .62; } // co barva z bílého světla pohltí
 
 float way(float x, float k) { return .24 * sin(x * (1.7 + .2 * k) + uMove * .22 + k * PI * .66 + uSeed) + .06 * sin(x * 4.1 - uMove * .31 + k); }

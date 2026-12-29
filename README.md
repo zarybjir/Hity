@@ -13,7 +13,7 @@ V telefonu otevřít Releases, stáhnout `hity.apk` a nainstalovat. V aplikaci p
 - **Přeskočit skladbu:** přetáhnout skrytou kartičku na koš na straně. S bonusy to stojí dva žetony, skladba, která se nespustila, se mění zdarma. Vadnou skladbu vymění i nabídka pod Pauzou.
 - **Nastavení:** celá skladba, nebo úsek 45 s, obvykle s refrénem. Výběr českých a světových skladeb, dekád, žánru a nálady (například Letní party). Bez výběru se hraje všechno.
 
-Skladby hraje YouTube Music, když v telefonu není, tak YouTube, a nakonec Spotify. Bez reklam s předplatným Premium.
+Skladby hraje YouTube Music, když v telefonu není, tak YouTube, a nakonec Spotify. Bez reklam s předplatným Premium. S ním jde také v nastavení zapnout volbu YouTube Premium: přehrávač se po spuštění skladby minimalizuje a hraje na pozadí.
 
 Hlasitost skladeb vyrovnává YouTube Music: Nastavení, Přehrávání, Consistent volume (název se může lišit).
 

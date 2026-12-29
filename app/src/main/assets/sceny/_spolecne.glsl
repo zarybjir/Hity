@@ -9,6 +9,9 @@ uniform float uTime, uMove, uDt, uRow, uNow, uSeed, uEnergy, uSpin, uDark, uDriv
 uniform vec3 uPart;       // basy, středy, výšky
 uniform vec3 uBlow;       // údery kopáku, virblu a činelu
 uniform vec4 uHits[8];    // poslední údery: stáří, síla, náhodné číslo, pořadí
+uniform vec4 uTouch[6];   // prsty na stole: místo, síla stisku, stáří
+uniform vec4 uSlide[6];   // rychlost prstu a náhodné číslo dotyku
+uniform vec4 uFrom[6];    // kde dotyk začal
 uniform vec3 uBase, uA, uB, uC, uD;
 uniform sampler2D uDye, uFlow; // barva a proud kapaliny
 #ifndef BODY

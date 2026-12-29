@@ -17,6 +17,7 @@ object Player {
     private const val SPOTIFY = "com.spotify.music"
     private const val WAIT = 6000L
     private const val PART = "usek"
+    private const val PREMIUM = "premium"
     const val SECONDS = 45
     private val main = Handler(Looper.getMainLooper())
 
@@ -35,6 +36,8 @@ object Player {
 
     fun hasMusic(ctx: Context) = MUSIC in players(ctx)
 
+    fun hasYoutube(ctx: Context) = players(ctx).any { it != SPOTIFY }
+
     fun openMusic(ctx: Context) { ctx.packageManager.getLaunchIntentForPackage(MUSIC)?.let { ctx.startActivity(it) } }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("nastaveni", Context.MODE_PRIVATE)
@@ -42,6 +45,42 @@ object Player {
     /** Hraje se jen úsek od výrazné části, jinak celá skladba od začátku. */
     fun part(ctx: Context) = prefs(ctx).getBoolean(PART, false)
     fun part(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(PART, on).apply()
+
+    /** S předplatným YouTube Premium hraje přehrávač i minimalizovaný. */
+    fun premium(ctx: Context) = prefs(ctx).getBoolean(PREMIUM, false)
+    fun premium(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean(PREMIUM, on).apply(); silent = false }
+
+    private var opened = "" // naposledy otevřený přehrávač
+    private var minimized = false
+    private var silent = false // po minimalizaci ztichl, do změny volby se už neminimalizuje
+
+    /** Pod stůl místo přehrávače přijde aplikace. Přehrávač, který na pozadí nehraje, se vrátí. */
+    private fun minimize(ctx: Context) {
+        if (minimized || silent || !premium(ctx) || !Cover.visible) return
+        minimized = true
+        ctx.startActivity(Intent(ctx, MainActivity::class.java).putExtra(MainActivity.UNDER, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        // Systém minimalizovaný přehrávač zastaví třeba až po deseti vteřinách.
+        main.postDelayed(object : Runnable {
+            var tries = 0; var quiet = 0
+            override fun run() {
+                quiet = if (audio(ctx).isMusicActive) 0 else quiet + 1
+                if (quiet < 3) { if (++tries < 30) main.postDelayed(this, 500); return }
+                main.removeCallbacksAndMessages(null)
+                silent = true
+                front(ctx)
+                resume(ctx)
+                Cover.say("Přehrávač na pozadí nehraje, zůstává proto otevřený pod stolem. Volbu YouTube Premium jde vypnout v nastavení.")
+            }
+        }, 1000)
+    }
+
+    /** Vrátí minimalizovaný přehrávač na obrazovku. */
+    fun front(ctx: Context) {
+        if (!minimized) return
+        minimized = false
+        ctx.packageManager.getLaunchIntentForPackage(opened)?.let { ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)) }
+    }
 
     /** Odkaz na skladbu, nebo null, když pro přehrávač chybí ID. Čas začátku umí jen YouTube a YouTube Music. */
     fun link(player: String, song: Song, part: Boolean): String? = when {
@@ -83,6 +122,7 @@ object Player {
                 if (audio(ctx).isMusicActive) {
                     heard = true
                     if (!Cover.active) { shy = true; Cover.active(true) }
+                    main.postDelayed({ minimize(ctx) }, 1000)
                     if (part(ctx)) main.postDelayed({ key(ctx, KeyEvent.KEYCODE_MEDIA_PAUSE) }, SECONDS * 1000L)
                 } else if (++tries < 120) main.postDelayed(this, 250)
             }
@@ -126,6 +166,8 @@ object Player {
     }
 
     private fun open(ctx: Context, player: String, intent: Intent) {
+        opened = player
+        minimized = false
         runCatching { ctx.startActivity(intent.setPackage(player).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)) }
             .onFailure { Cover.say("Přehrávač se nepodařilo otevřít.") }
     }
