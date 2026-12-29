@@ -12,7 +12,7 @@ Společenská hra pro partu přátel: podle ukázky zařadit českou nebo světo
 `app/src/main/assets/skladby.csv` (rok; interpret; název; ID videa na YouTube; ID na Spotify, nepovinné; původ; styly; číslo kartičky; začátek úseku v sekundách) je jediný zdroj pro aplikaci i kartičky. Ukládá se jen volba odhalení a výběr skladeb, nic se neodesílá.
 
 ## První verze
-- 300 českých skladeb z let 1910 až 2026 (25 listů) a 210 světových z let 1939 až 2025 (18 listů). Kolem 40 českých na dekádu od 60. let, starších 20.
+- 350 českých skladeb z let 1910 až 2026 (30 listů) a 660 světových z let 1939 až 2025 (55 listů). Od 60. let 46 až 51 českých na dekádu, od roku 2020 je jich 39, starších 22. Světových 73 až 120 na dekádu od 60. do 10. let.
 - Výběr skladeb pro hru na zařízení: původ, dekády, žánr a nálada. Prázdná skupina neomezuje, skupiny se kombinují.
 - Úvod nabízí dva stejně vypadající režimy: Hrát na zařízení a Hrát s kartami. Nastavení a nápověda jsou samostatné stránky.
 - Hra na zařízení pro 1 až 8 hráčů u jednoho telefonu nebo tabletu: střídání tahů, vlastní časová osa, skrytá kartička se vkládá přetažením a ostatní jí dělají místo. Po umístění se otočí, špatná se odloží. Vyhrává první osa s deseti kartičkami, při dobraném balíčku nejdelší.
@@ -67,6 +67,7 @@ Automatické rozpoznání řečené odpovědi, iPhone, přihlášení ke Spotify
 - 2026-12-29: na přání uživatele se vizualizace načtou před prvním kolem. Překlad scény pro grafický čip dřív začal až s písničkou a obraz při něm stál. Všechny se teď přeloží na pozadí po otevření aplikace (`Shaders.kt`), uloží se v telefonu a hra na ně počká, nejdéle 40 s.
 - 2026-12-29: v testovací skladbě telefon uživatele hlásí po samotném virblu falešné činely. Vznikají, když telefon zesílí naplno konec dozvuku do ticha. Zkoušená oprava rušila i polovinu skutečných činelů ve skladbě, proto zůstalo původní chování.
 - 2026-12-29: na přání uživatele zrušený režim bez kartiček (tipy na papírky, odhalení otočením nebo po 3 s). Skladby v balíčku se dál neopakují, dokud nezazní všechny.
+- 2026-12-29: na přání uživatele přibylo 500 skladeb (50 českých, 450 světových), čísla 511 až 1010. Starší kartičky mají stejná čísla i místo na arších. Začátek úseku se vybírá tak, aby ležel v pauze ve všech běžných délkách nahrávky. U 20 nových skladeb nejde určit, hrají od začátku.
 
 ## Později
 - Jména hráčů, výběr podle počtu zhlédnutí, bodování, verze pro iPhone.
