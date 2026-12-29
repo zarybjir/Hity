@@ -1,6 +1,6 @@
 package cz.hity.app
 
-/** Hra na obrazovce: hráči se střídají a řadí skladby do svých časových os. Balíček se během hry neopakuje. */
+/** Hra na zařízení: hráči se střídají a řadí skladby do svých časových os. Balíček se během hry neopakuje. */
 class Table(val players: Int, private val deck: List<Song>, private val goal: Int = GOAL, /** Žetony za interpreta a název. */ val bonus: Boolean = false) {
     enum class Phase { PLACING, SHOWN, OVER }
     enum class Guess(val label: String) { ARTIST("Interpret +1"), TITLE("Název +1") }

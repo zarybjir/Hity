@@ -38,7 +38,7 @@ Roky byly 2026-12-28 ověřené vyhledáváním (Discogs, Supraphonline, Wikiped
 - Filmové a seriálové písně mají rok premiéry (Lásko má, já stůňu; Když máš v chalupě orchestrion; Severní vítr).
 
 # Stav a další krok (2026-12-28)
-- Vydaná je v19. Trvalý podpis je od v2, jen přes v1 aktualizovat nejde.
-- Hotové: 300 českých a 210 světových skladeb, dvě sady černých kartiček s odkazem na YouTube, hra bez kartiček (odhalení otočením nebo po 3 s), výběr podle původu, dekád a žánru, hra na obrazovce pro 1 až 8 hráčů (`Table.kt` pravidla, `BoardView.kt` stůl a přetahování, `Glow.kt` čtení zvuku a sklo, `Spectrum.kt` rozbor zvuku, `Mood.kt` vzhledy stolu a vizualizace podle švihu a žánru, `Stage.kt` jejich vykreslení grafickým čipem). Nic se zatím netisklo.
-1. Na telefonu ověřit: zda se skladba v YouTube Music spustí sama, zakrytí, odhalení otočením a po 3 s, další skladbu, výběr v nastavení, přetahování kartiček, zda vizualizace reagují na skutečnou hudbu, zda úsek začne od refrénu, koš, žetony (cena jen když skladba opravdu hrála), plynulost na tabletu, vyrovnání hlasitosti, čtečku na vytištěném archu.
+- Vydaná je v20. Trvalý podpis je od v2, jen přes v1 aktualizovat nejde.
+- Hotové: 300 českých a 210 světových skladeb, dvě sady černých kartiček s odkazem na YouTube, výběr podle původu, dekád a žánru, hra na zařízení pro 1 až 8 hráčů a s tištěnými kartami (`MainActivity.kt` stránky úvod, nastavení a nápověda, `Menu.kt` jejich prvky a značky, `Table.kt` pravidla, `BoardView.kt` stůl a přetahování, `Glow.kt` čtení zvuku a sklo, `Spectrum.kt` rozbor zvuku, `Mood.kt` vzhledy stolu a vizualizace podle švihu a žánru, `Stage.kt` jejich vykreslení grafickým čipem). Nic se zatím netisklo.
+1. Na telefonu ověřit: zda se skladba v YouTube Music spustí sama, zakrytí, výběr v nastavení, přetahování kartiček, zda vizualizace reagují na skutečnou hudbu, zda úsek začne od refrénu, koš, žetony (cena jen když skladba opravdu hrála), plynulost na tabletu, vyrovnání hlasitosti, čtečku na vytištěném archu.
 2. Vytisknout všechny archy.

@@ -8,11 +8,6 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
-import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -20,7 +15,6 @@ import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -36,88 +30,22 @@ object Cover {
     private const val QUESTION = "Ve kterém roce skladba vyšla?"
     private var view: View? = null
     private var note: TextView? = null
-    private var hint = ""
-    private var flip: SensorEventListener? = null
-    private val main = Handler(Looper.getMainLooper())
     private val opening = Handler(Looper.getMainLooper())
     private var settled = false
 
     fun allowed(ctx: Context) = Settings.canDrawOverlays(ctx)
 
-    /** Prázdný text vrátí nápovědu. */
-    fun say(text: String) { note?.text = text.ifEmpty { hint } }
+    fun say(text: String) { note?.text = text }
 
     val visible get() = view != null
 
     /** Skladba z načtené kartičky, rok je na jejím rubu. */
     fun card(context: Context, song: Song, replay: () -> Unit) {
         val ctx = context.applicationContext
-        show(ctx, { song }, replay, close = {}) { _, _ -> ctx.button("Další kartička", CREAM, INK) { back(ctx, true) } }
+        show(ctx, song, replay)
     }
 
-    /** Hra bez kartiček: čeká na tip, odpověď ukáže až po klepnutí. */
-    fun game(context: Context, game: Game, mode: Reveal) {
-        val ctx = context.applicationContext
-        lateinit var reveal: () -> Unit
-        fun wait() {
-            main.removeCallbacksAndMessages(null)
-            if (mode == Reveal.TIMER && !game.revealed) afterPlaying(ctx) { reveal() }
-        }
-        fun play() { game.song?.let { Player.play(ctx, it); wait() } }
-        show(ctx, game::song, ::play, game::close) { sign, text ->
-            lateinit var button: Button
-            fun fill() {
-                val song = game.song ?: return
-                sign.text = if (game.revealed) song.year.toString() else "?"
-                sign.textSize = if (game.revealed) 88f else 120f
-                text.text = if (game.revealed) "${song.artist}\n${song.title}" else QUESTION
-                button.text = if (game.revealed) "Další skladba" else "Zobrazit odpověď"
-                hint = if (game.revealed) "" else mode.hint
-                say("")
-            }
-            reveal = {
-                if (game.song != null && !game.revealed) {
-                    main.removeCallbacksAndMessages(null)
-                    game.reveal()
-                    fill()
-                    button.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    // Dvojité klepnutí by odpověď hned přeskočilo.
-                    button.isEnabled = false
-                    button.postDelayed({ button.isEnabled = true }, 800)
-                }
-            }
-            button = ctx.button("", CREAM, INK) {
-                if (game.revealed) { game.next(); fill(); play() } else reveal()
-            }
-            fill()
-            button
-        }
-        say("")
-        wait()
-        if (mode == Reveal.FLIP) watchFlip(ctx) { reveal() }
-    }
-
-    /** Počítá se až od začátku hraní, načtení skladby trvá různě dlouho. */
-    private fun afterPlaying(ctx: Context, action: () -> Unit) {
-        val audio = ctx.getSystemService(AudioManager::class.java)
-        val check = object : Runnable {
-            override fun run() { if (audio.isMusicActive) main.postDelayed(action, 3000) else main.postDelayed(this, 250) }
-        }
-        main.postDelayed(check, 1500) // předchozí skladba ještě může dohrávat
-    }
-
-    private fun watchFlip(ctx: Context, action: () -> Unit) {
-        val sensors = ctx.getSystemService(SensorManager::class.java)
-        val sensor = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
-        val detector = Flip()
-        flip = object : SensorEventListener {
-            override fun onSensorChanged(e: SensorEvent) { if (detector.update(e.values[2], e.timestamp / 1_000_000)) action() }
-            override fun onAccuracyChanged(s: Sensor, accuracy: Int) {}
-        }
-        sensors.registerListener(flip, sensor, SensorManager.SENSOR_DELAY_UI, main)
-    }
-
-    private fun show(ctx: Context, song: () -> Song?, replay: () -> Unit, close: () -> Unit, mainButton: (TextView, TextView) -> Button) {
+    private fun show(ctx: Context, song: Song, replay: () -> Unit) {
         hide(ctx)
         val sign = ctx.label("?", 120f, YELLOW, true).apply { gravity = Gravity.CENTER }
         val text = ctx.label(QUESTION, 24f, CREAM, true).apply { gravity = Gravity.CENTER; minLines = 2 }
@@ -128,10 +56,10 @@ object Cover {
         val controls = column(ctx)
         controls.addView(ctx.button("Pauza / pokračovat", YELLOW, INK) { Player.toggle(ctx) }, wide(0))
         controls.addView(ctx.button("Pustit znovu", 0, CREAM, replay), wide(ctx.dp(12)))
-        controls.addView(mainButton(sign, text), wide(ctx.dp(24)))
+        controls.addView(ctx.button("Další kartička", CREAM, INK) { back(ctx, true) }, wide(ctx.dp(24)))
         val row = LinearLayout(ctx)
         row.addView(ctx.button("Zobrazit přehrávač", 0, CREAM) { hide(ctx) }.apply { textSize = 15f }, share(0))
-        row.addView(ctx.button("Zavřít", 0, CREAM) { close(); back(ctx, false) }.apply { textSize = 15f }, share(ctx.dp(12)))
+        row.addView(ctx.button("Zavřít", 0, CREAM) { back(ctx, false) }.apply { textSize = 15f }, share(ctx.dp(12)))
         controls.addView(row, wide(ctx.dp(12)))
 
         val box = LinearLayout(ctx).apply { gravity = Gravity.CENTER }
@@ -145,7 +73,7 @@ object Cover {
             box.addView(controls, if (side) share(ctx.dp(32)) else wide(ctx.dp(12)))
         }
         val root = FrameLayout(ctx).apply { isClickable = true } // dotyk mimo tlačítka nesmí propadnout do přehrávače
-        root.addView(Glass(ctx, song), FULL, FULL)
+        root.addView(Glass(ctx) { song }, FULL, FULL)
         root.addView(box, FULL, FULL)
         onResize(root, ::place)
         attach(ctx, root, ActivityInfo.SCREEN_ORIENTATION_FULL_USER)
@@ -158,7 +86,7 @@ object Cover {
         if (r - l != or - ol || b - t != ob - ot) root.post { if (root.isAttachedToWindow) place(r - l, b - t) }
     }
 
-    /** Hra na obrazovce. [facing]: dva hráči sedí proti sobě a sdílejí stůl. onTurn dostane každou skladbu, která začne hrát. */
+    /** Hra na zařízení. [facing]: dva hráči sedí proti sobě a sdílejí stůl. onTurn dostane každou skladbu, která začne hrát. */
     fun table(context: Context, table: Table, facing: Boolean, onTurn: (Song) -> Unit, onEnd: () -> Unit) {
         val ctx = context.applicationContext
         hide(ctx)
@@ -404,9 +332,5 @@ object Cover {
         view = null
         opening.removeCallbacksAndMessages(null)
         note = null
-        hint = ""
-        main.removeCallbacksAndMessages(null)
-        flip?.let { ctx.applicationContext.getSystemService(SensorManager::class.java).unregisterListener(it) }
-        flip = null
     }
 }

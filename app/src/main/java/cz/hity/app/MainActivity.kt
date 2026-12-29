@@ -6,124 +6,230 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.drawable.InsetDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
-import android.widget.Button
-import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 
 class MainActivity : Activity() {
-    private lateinit var note: TextView
+    private enum class Page { HOME, SETTINGS, HELP }
+
+    private var page = Page.HOME
     private var after: (() -> Unit)? = null // čeká se na odpověď o oprávnění
-    private lateinit var coverText: TextView
-    private lateinit var coverButton: Button
+    private var message = "" // zůstane i po přechodu na jinou stránku
+    private var note: TextView? = null
+    private var count: TextView? = null
+    private var clear: View? = null
+    private var lights: Switch? = null
+    private var permit: View? = null
+    private lateinit var frame: FrameLayout
     private val list by lazy { Cards.parse(assets.open("skladby.csv").bufferedReader().use { it.readText() }) }
     private val prefs by lazy { getSharedPreferences("nastaveni", MODE_PRIVATE) }
-    private val mode get() = Reveal.of(prefs.getString(MODE, null))
     private val game by lazy { round ?: Game().also { round = it } }
-    private lateinit var count: TextView
-    private lateinit var front: LinearLayout
-    private lateinit var rest: LinearLayout
-    private lateinit var frame: FrameLayout
-    private lateinit var lights: CheckBox
     private val filter get() = Filter(chosen(Origin.entries), chosen(Decade.entries), chosen(Style.entries))
+    private val landscape get() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         if (prefs.getBoolean(Stage.SCENES, true)) Shaders.prepare(this)
-        val box = column(this).apply { setPadding(dp(24), dp(12), dp(24), dp(16)) }
-        val more = column(this).apply { setPadding(dp(24), dp(8), dp(24), dp(32)) }
-        box.addView(label("Hity", 48f, CREAM, true), wide(0))
-        box.addView(label("Hádání roku skladeb", 18f, CREAM), wide(0))
-        box.addView(button("Hrát na obrazovce", YELLOW, INK) { offerSound(::choosePlayers) }.apply { textSize = 22f; minHeight = dp(72) }, wide(dp(16)))
-        box.addView(button("Hrát bez kartiček", CREAM, INK) { offerSound(::play) }, wide(dp(12)))
-        count = label("", 16f, CREAM).apply { gravity = Gravity.CENTER }
-        box.addView(count, wide(dp(8)))
-        val settings = column(this).apply { visibility = View.GONE }
-        val row = LinearLayout(this)
-        row.addView(button("Nastavení", 0, CREAM) { settings.visibility = if (settings.visibility == View.GONE) View.VISIBLE else View.GONE }.apply { textSize = 15f }, share(0))
-        row.addView(button("Načíst kartičku", 0, CREAM) { scan() }.apply { textSize = 15f }, share(dp(12)))
-        box.addView(row, wide(dp(12)))
-        more.addView(settings, wide(0))
-        settings.addView(label("Bez výběru ve skupině se hraje všechno.", 16f, CREAM), wide(dp(16)))
-        chips(settings, "Skladby", Origin.entries, 2)
-        chips(settings, "Dekády", Decade.entries, 4)
-        chips(settings, "Žánr a nálada", Style.entries, 2)
-        settings.addView(label("Přehrávání skladby", 18f, CREAM, true), wide(dp(20)))
-        settings.addView(radio(listOf("Celá od začátku", "Úsek ${Player.SECONDS} s, obvykle s refrénem"), if (Player.part(this)) 1 else 0) { Player.part(this, it == 1) }, wide(0))
-        settings.addView(label("Bonusy ve hře na obrazovce", 18f, CREAM, true), wide(dp(20)))
-        settings.addView(chip("Žetony za interpreta a název", prefs.getBoolean(BONUS, true)) { prefs.edit().putBoolean(BONUS, it).apply() }, wide(dp(8)))
-        settings.addView(label(TOKENS, 16f, CREAM), wide(dp(4)))
-        settings.addView(label("Zobrazení odpovědi", 18f, CREAM, true), wide(dp(20)))
-        settings.addView(radio(Reveal.entries.map { it.label }, mode.ordinal) { prefs.edit().putString(MODE, Reveal.entries[it].name).apply() }, wide(0))
-        settings.addView(label("Vizualizace a světla", 18f, CREAM, true), wide(dp(20)))
-        lights = chip("Podle hudby", Beat.allowed(this)) { on -> if (on && !Beat.permitted(this)) askLights {} else setLights(on) }
-        val shown = chip("Vizualizace", prefs.getBoolean(Stage.SCENES, true)) { prefs.edit().putBoolean(Stage.SCENES, it).apply() }
-        settings.addView(LinearLayout(this).apply { addView(shown, share(0)); addView(lights, share(dp(8))) }, wide(dp(8)))
-        settings.addView(label(LIGHTS, 16f, CREAM), wide(dp(4)))
-        settings.addView(label("Stejná hlasitost skladeb", 18f, CREAM, true), wide(dp(20)))
-        settings.addView(label(VOLUME, 16f, CREAM), wide(dp(4)))
-        if (Player.hasMusic(this)) settings.addView(button("Otevřít YouTube Music", 0, CREAM) { Player.openMusic(this) }.apply { textSize = 15f }, wide(dp(8)))
-        refresh()
-        note = label("", 16f, CREAM, true)
-        box.addView(note, wide(dp(12)))
-
-        coverText = label("Pro zakrytí názvu skladby je potřeba povolit zobrazení přes ostatní aplikace. " +
-            "Pokud systém volbu blokuje: Nastavení, Aplikace, Hity, nabídka se třemi tečkami, Povolit omezená nastavení.", 16f, CREAM)
-        coverButton = button("Povolit zakrytí", YELLOW, INK) {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-        }
-        box.addView(coverText, wide(dp(20)))
-        box.addView(coverButton, wide(dp(12)))
-
-        more.addView(label("Pravidla", 22f, CREAM, true), wide(dp(24)))
-        more.addView(label(RULES, 16f, CREAM), wide(dp(8)))
-        more.addView(button("Zkontrolovat aktualizaci", 0, CREAM) { Updater.run(applicationContext) }.apply { textSize = 15f }, wide(dp(32)))
-        more.addView(label("Verze ${BuildConfig.VERSION_NAME}", 14f, CREAM), wide(dp(8)))
-        front = box
-        rest = more
-        frame = FrameLayout(this)
+        page = Page.entries[state?.getInt(PAGE) ?: 0]
+        frame = FrameLayout(this).apply { dp(9).let { setPadding(it, it, it, it) } } // obsah nezasahuje na hranu skla
         setContentView(FrameLayout(this).apply { addView(Glass(context) { null }); addView(frame) })
-        arrange()
-        Updater.listener = { t -> runOnUiThread { note.text = t } }
+        open(page)
+        Updater.listener = { t -> runOnUiThread { say(t) } }
         handle(intent)
     }
 
-    /** Na šířku jsou tlačítka vlevo, nastavení a pravidla vpravo. */
-    private fun arrange() {
-        listOf(front, rest).forEach { (it.parent as? ViewGroup)?.removeView(it) }
-        frame.removeAllViews()
-        fun scroll(v: View) = ScrollView(this).apply { addView(v) }
-        if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-            val row = LinearLayout(this).apply { setPadding(dp(24), dp(12), dp(24), dp(12)) }
-            for (v in listOf(front, rest)) row.addView(scroll(v), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
-            frame.addView(row)
-        } else frame.addView(scroll(column(this).apply { addView(front, wide(0)); addView(rest, wide(0)) }))
-    }
+    override fun onSaveInstanceState(state: Bundle) { super.onSaveInstanceState(state); state.putInt(PAGE, page.ordinal) }
 
     override fun onConfigurationChanged(c: Configuration) {
         super.onConfigurationChanged(c)
-        arrange()
+        open(page)
     }
+
+    @Deprecated("Předek ho nahrazuje až od Androidu 13")
+    override fun onBackPressed() {
+        @Suppress("DEPRECATION")
+        if (page == Page.HOME) super.onBackPressed() else { message = ""; open(Page.HOME) }
+    }
+
+    private fun say(text: String) {
+        message = text
+        note?.let { it.text = text; it.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE }
+    }
+
+    /** Stránka se skládá vždy znovu, stav drží nastavení. */
+    private fun open(next: Page) {
+        val moved = next != page
+        page = next
+        count = null; clear = null; lights = null; permit = null
+        note = label("", 16f, CREAM, true).apply { gravity = Gravity.CENTER }
+        frame.removeAllViews()
+        val view = when (next) {
+            Page.HOME -> home()
+            Page.SETTINGS -> sub("Nastavení", settings())
+            Page.HELP -> sub("Nápověda", help())
+        }
+        frame.addView(view)
+        say(message)
+        refresh()
+        if (moved) { view.alpha = 0f; view.translationY = dp(16).toFloat(); view.animate().alpha(1f).translationY(0f).setDuration(180) }
+    }
+
+    private fun home(): View {
+        val side = landscape
+        val box = column(this).apply { gravity = Gravity.CENTER; setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        val name = column(this).apply {
+            for ((text, size, color) in listOf(Triple("Hity", if (side) 44f else 60f, CREAM), Triple("Hádání roku skladeb", 17f, SOFT_CREAM)))
+                addView(label(text, size, color, size > 20).apply { if (!side) gravity = Gravity.CENTER }, wide(0))
+        }
+        val modes = LinearLayout(this).apply { orientation = if (side) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
+        listOf(
+            mode(Pic.Kind.DEVICE, "Hrát na zařízení", "Pro 1 až ${Table.MAX_PLAYERS} hráčů u jednoho telefonu nebo tabletu", side) { offerSound(::choosePlayers) },
+            mode(Pic.Kind.CARDS, "Hrát s kartami", "S vytištěnými kartičkami, skladbu pustí QR kód", side) { offerSound { load(::scan) } },
+        ).forEachIndexed { i, v ->
+            modes.addView(v, if (side) LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { if (i > 0) marginStart = dp(16) } else wide(if (i > 0) dp(16) else 0))
+        }
+        val options = small(Pic.Kind.SETTINGS, "Nastavení") { message = ""; open(Page.SETTINGS) }
+        val guide = small(Pic.Kind.HELP, "Nápověda") { message = ""; open(Page.HELP) }
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        if (side) {
+            fun own() = LinearLayout.LayoutParams(dp(168), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12) }
+            row.addView(name, share(0)); row.addView(options, own()); row.addView(guide, own())
+            box.addView(row, wide(0)); box.addView(modes, wide(dp(18)))
+        } else {
+            row.addView(options, share(0)); row.addView(guide, share(dp(12)))
+            box.addView(name, wide(0)); box.addView(modes, wide(dp(32))); box.addView(row, wide(dp(20)))
+        }
+        count = label("", 15f, SOFT_CREAM).apply { gravity = Gravity.CENTER }
+        box.addView(count, wide(dp(14)))
+        box.addView(note, wide(dp(10)))
+        permit = panel(Pic.Kind.APP, "Zakrytí názvu skladby") {
+            addView(label(COVER, 15f, SOFT_CREAM), wide(dp(8)))
+            addView(button("Povolit zakrytí", YELLOW, INK) {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            }, wide(dp(12)))
+        }
+        box.addView(permit, wide(dp(14)))
+        showPermit()
+        val most = dp(1000) // na velkém tabletu by se volby zbytečně roztáhly
+        val room = resources.displayMetrics.widthPixels - most
+        if (room > 0) box.setPadding(room / 2, dp(16), room / 2, dp(16))
+        return ScrollView(this).apply { isFillViewport = true; addView(box) }
+    }
+
+    /** Samostatná stránka s návratem. Na šířku jsou oddíly ve dvou sloupcích. */
+    private fun sub(title: String, parts: List<List<View>>): View {
+        val head = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(8))
+            addView(button("", 0, CREAM) { @Suppress("DEPRECATION") onBackPressed() }.apply {
+                contentDescription = "Zpět"; minWidth = 0; minimumWidth = 0; setPadding(0, 0, 0, 0)
+                foreground = Pic(Pic.Kind.BACK, YELLOW).let { InsetDrawable(it, dp(14)) }
+            }, LinearLayout.LayoutParams(dp(52), dp(52)))
+            addView(label(title, 28f, CREAM, true), share(dp(16)))
+        }
+        val body = LinearLayout(this).apply { orientation = if (landscape) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(12), dp(16)) }
+        parts.forEachIndexed { i, part ->
+            val col = column(this)
+            part.forEach { col.addView(it, wide(dp(12))) }
+            body.addView(col, if (landscape) share(if (i > 0) dp(14) else 0) else wide(0))
+        }
+        return column(this).apply {
+            addView(head, wide(0))
+            addView(ScrollView(context).apply { addView(body) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+    }
+
+    private fun settings() = listOf(
+        listOf(panel(Pic.Kind.SONGS, "Výběr skladeb") {
+            addView(label("Platí pro hru na zařízení. Skupina bez výběru znamená všechno.", 14f, SOFT_CREAM), wide(dp(6)))
+            chips(this, "Původ", Origin.entries, 2)
+            chips(this, "Dekády", Decade.entries, if (resources.configuration.fontScale > 1.1f) 2 else 4)
+            chips(this, "Žánr a nálada", Style.entries, 2)
+            count = label("", 16f, YELLOW, true)
+            clear = button("Zrušit výběr", 0, CREAM) { prefs.edit().remove(FILTER).apply(); message = ""; open(page) }.apply { textSize = 15f; minHeight = dp(48) }
+            addView(LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(48); addView(count, share(0)); addView(clear) }, wide(dp(14)))
+        }),
+        listOf(panel(Pic.Kind.PLAY, "Hra") {
+            addView(label("Přehrávaná část", 17f, CREAM, true), wide(dp(10)))
+            addView(segment(listOf("Celá skladba", "Úsek ${Player.SECONDS} s"), if (Player.part(context)) 1 else 0) { Player.part(context, it == 1) }, wide(dp(8)))
+            addView(label("Úsek obvykle obsahuje refrén.", 14f, SOFT_CREAM), wide(dp(6)))
+            toggle(this, "Žetony", "Bonus za interpreta a název ve hře na zařízení. Platí od další hry.", prefs.getBoolean(BONUS, true)) { prefs.edit().putBoolean(BONUS, it).apply() }
+        }, panel(Pic.Kind.LIGHT, "Vizualizace") {
+            toggle(this, "Obraz pod sklem", "Bez něj zůstane jen barva stolu.", prefs.getBoolean(Stage.SCENES, true)) {
+                prefs.edit().putBoolean(Stage.SCENES, it).apply()
+                if (it) Shaders.prepare(context)
+            }
+            lights = toggle(this, "Podle hudby", "Obraz reaguje na hranou skladbu. Vyžaduje oprávnění k mikrofonu.", Beat.allowed(context)) { on ->
+                if (on && !Beat.permitted(context)) askLights {} else setLights(on)
+            }
+        }, panel(Pic.Kind.APP, "Aplikace") {
+            if (Player.hasMusic(context)) {
+                addView(label("Hlasitost skladeb vyrovnává YouTube Music, postup je v nápovědě.", 14f, SOFT_CREAM), wide(dp(8)))
+                addView(button("Otevřít YouTube Music", 0, CREAM) { Player.openMusic(context) }.apply { textSize = 15f; minHeight = dp(48) }, wide(dp(8)))
+            }
+            addView(button("Zkontrolovat aktualizaci", 0, CREAM) { Updater.run(applicationContext) }.apply { textSize = 15f; minHeight = dp(48) }, wide(dp(10)))
+            addView(note, wide(dp(8)))
+            addView(label("Verze ${BuildConfig.VERSION_NAME}", 14f, SOFT_CREAM).apply { gravity = Gravity.CENTER }, wide(dp(8)))
+        }),
+    )
+
+    private fun help(): List<List<View>> {
+        fun part(kind: Pic.Kind, title: String, vararg lines: String, steps: Boolean = false) = panel(kind, title) {
+            lines.forEachIndexed { i, line ->
+                addView(LinearLayout(context).apply {
+                    if (steps) addView(label("${i + 1}", 16f, YELLOW, true), LinearLayout.LayoutParams(dp(26), LinearLayout.LayoutParams.WRAP_CONTENT))
+                    addView(label(line, 16f, CREAM), share(0))
+                }, wide(dp(10)))
+            }
+        }
+        return listOf(
+            listOf(
+                part(Pic.Kind.DEVICE, "Hrát na zařízení", steps = true, lines = arrayOf(
+                    "Hráči se střídají u jednoho telefonu nebo tabletu. Každý má svou časovou osu.",
+                    "Hraje skladba a uprostřed leží skrytá kartička. Hráč na tahu ji přetáhne do své osy tam, kam podle něj rokem patří.",
+                    "Kartička se otočí. Správně zařazená zůstává, špatně zařazená se odloží. Stejný rok může být na kterékoli straně.",
+                    "Vyhrává první osa s deseti kartičkami.",
+                )),
+                part(Pic.Kind.PLAY, "Žetony a přeskočení",
+                    "Hráč řekne interpreta a název nahlas, než kartičku umístí. Po otočení ostatní klepnutím uznají, co bylo správně. Za každou správnou odpověď je jeden žeton.",
+                    "Skladbu přeskočí přetažení kartičky na koš. Se zapnutými žetony to stojí ${Table.PRICE} žetony. Skladba, která se nespustila, se mění zdarma.",
+                    "Na tabletu mohou dva hráči sedět proti sobě, každý má osu na své straně."),
+            ),
+            listOf(
+                part(Pic.Kind.CARDS, "Hrát s kartami", steps = true, lines = arrayOf(
+                    "Každý hráč nebo tým dostane jednu kartičku a položí ji rokem nahoru. To je začátek jeho časové osy.",
+                    "Hráč na tahu načte další kartičku QR kódem. Stranu s rokem nikdo nevidí. Pustí se skladba.",
+                    "Hráč položí kartičku na místo v ose, kam podle něj rokem patří. Potom ji otočí.",
+                    "Správně zařazená kartička zůstává, špatně zařazená se odloží. Vyhrává první osa s deseti kartičkami.",
+                    "Těžší varianta: k zařazení je potřeba uhodnout i interpreta a název.",
+                )),
+                part(Pic.Kind.LIGHT, "Vizualizace podle hudby", SOUND_USE),
+                part(Pic.Kind.SONGS, "Stejná hlasitost skladeb", VOLUME),
+                part(Pic.Kind.APP, "Zakrytí názvu skladby", COVER),
+            ),
+        )
+    }
+
+    private fun showPermit() { permit?.visibility = if (Cover.allowed(this)) View.GONE else View.VISIBLE }
 
     private fun <T : Choice> chosen(all: List<T>) = prefs.getStringSet(FILTER, emptySet())!!.let { on -> all.filter { it.key in on }.toSet() }
 
     private fun <T : Choice> chips(box: LinearLayout, title: String, all: List<T>, perRow: Int) {
-        box.addView(label(title, 18f, CREAM, true), wide(dp(20)))
+        box.addView(label(title, 17f, CREAM, true), wide(dp(14)))
         val on = chosen(all)
         all.chunked(perRow).forEach { part ->
             val row = LinearLayout(this)
@@ -138,21 +244,11 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun radio(names: List<String>, on: Int, pick: (Int) -> Unit) = RadioGroup(this).apply {
-        names.forEachIndexed { i, name ->
-            addView(RadioButton(context).apply {
-                id = i + 1; text = name; textSize = 16f; minHeight = dp(48)
-                setTextColor(CREAM); buttonTintList = ColorStateList.valueOf(YELLOW)
-            }, wide(0))
-        }
-        check(on + 1)
-        setOnCheckedChangeListener { _, id -> pick(id - 1) }
-    }
-
     private fun refresh() {
-        val songs = filter.pick(list)
+        val songs = filter.pick(list); val all = filter == Filter()
         if (songs.isNotEmpty()) game.songs = songs
-        count.text = if (songs.isEmpty()) "Výběru neodpovídá žádná skladba." else "Počet skladeb ve výběru: ${songs.size}"
+        clear?.visibility = if (all) View.GONE else View.VISIBLE
+        count?.text = if (songs.isEmpty()) "Výběru neodpovídá žádná skladba." else if (all) "Všechny skladby: ${songs.size}" else "Ve výběru: ${songs.size} z ${list.size} skladeb"
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -162,9 +258,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        val missing = if (Cover.allowed(this)) View.GONE else View.VISIBLE
-        coverText.visibility = missing
-        coverButton.visibility = missing
+        showPermit()
         if (after == null) uncover()
     }
 
@@ -173,8 +267,6 @@ class MainActivity : Activity() {
         val t = table
         if (t != null && !Cover.visible) {
             if (Cover.allowed(this)) show(t) else table = null
-        } else if (game.song != null && !Cover.visible) {
-            if (Cover.allowed(this)) Cover.game(this, game, mode) else game.close()
         }
     }
 
@@ -187,6 +279,7 @@ class MainActivity : Activity() {
         Cover.hide(this)
         if (intent.getBooleanExtra(SCAN, false)) {
             intent.removeExtra(SCAN)
+            open(Page.HOME)
             scan()
         }
         if (intent.getBooleanExtra(SOUND, false)) {
@@ -197,22 +290,13 @@ class MainActivity : Activity() {
 
     private fun ready(): Boolean {
         val ok = Player.installed(this)
-        note.text = if (ok) "" else "V telefonu není nainstalované YouTube Music, YouTube ani Spotify."
+        say(if (ok) "" else "V telefonu není nainstalované YouTube Music, YouTube ani Spotify.")
         return ok
-    }
-
-    private fun play() {
-        if (!ready()) return
-        if (!Cover.allowed(this)) { note.text = "Hra bez kartiček vyžaduje povolené zakrytí názvu."; return }
-        if (filter.pick(list).isEmpty()) { note.text = "Výběru neodpovídá žádná skladba. Změna je možná v nastavení."; return }
-        val song = game.next()
-        Cover.game(this, game, mode)
-        Player.play(applicationContext, song)
     }
 
     private fun setLights(on: Boolean) {
         prefs.edit().putBoolean(Beat.ON, on).apply()
-        lights.isChecked = on
+        lights?.isChecked = on
     }
 
     /** [then] pokračuje po odpovědi. Do té doby se stůl nevrací, zakryl by systémový dotaz. */
@@ -226,7 +310,7 @@ class MainActivity : Activity() {
         setLights(Beat.permitted(this))
         val then = after ?: return
         after = null
-        if (table == null && game.song == null) then() else uncover()
+        if (table == null) then() else uncover()
     }
 
     /** Před první hrou nabídne vizualizaci podle hudby, potom už jen v nastavení a v nabídce hry. */
@@ -239,7 +323,7 @@ class MainActivity : Activity() {
 
     private fun choosePlayers() {
         if (!ready()) return
-        if (!Cover.allowed(this)) { note.text = "Hra na obrazovce vyžaduje povolené zakrytí názvu."; return }
+        if (!Cover.allowed(this)) { say("Hra na zařízení vyžaduje povolené zakrytí názvu."); return }
         val box = column(this).apply { setPadding(dp(20), dp(12), dp(20), dp(20)) }
         val dialog = AlertDialog.Builder(this).setTitle("Počet hráčů").setView(box).create()
         fun choose(players: Int, opposite: Boolean) { dialog.dismiss(); facing = opposite; start(players) }
@@ -253,8 +337,8 @@ class MainActivity : Activity() {
     }
 
     private fun start(players: Int) {
-        if (filter.pick(list).size < Table.needs(players)) { note.text = "Výběr obsahuje pro tento počet hráčů málo skladeb. Změna je možná v nastavení."; return }
-        note.text = ""
+        if (filter.pick(list).size < Table.needs(players)) { say("Výběr obsahuje pro tento počet hráčů málo skladeb. Změna je možná v nastavení."); return }
+        say("")
         load { begin(players) }
     }
 
@@ -279,7 +363,6 @@ class MainActivity : Activity() {
     }
 
     private fun begin(players: Int) {
-        game.close()
         val t = Table(players, game.deck(), bonus = prefs.getBoolean(BONUS, true))
         table = t
         repeat(players) { game.mark(t.first(it)) }
@@ -296,9 +379,9 @@ class MainActivity : Activity() {
         GmsBarcodeScanning.getClient(this, options).startScan()
             .addOnSuccessListener { code ->
                 val song = Cards.song(code.rawValue.orEmpty(), list)
-                if (song == null) note.text = "Kód není kartička s odkazem na skladbu." else play(song)
+                if (song == null) say("Kód není kartička s odkazem na skladbu.") else play(song)
             }
-            .addOnFailureListener { note.text = "Čtečka kódů není připravená (${it.message}). Při prvním použití se stahuje, je potřeba připojení k internetu." }
+            .addOnFailureListener { say("Čtečka kódů není připravená (${it.message}). Při prvním použití se stahuje, je potřeba připojení k internetu.") }
     }
 
     private fun play(song: Song) {
@@ -310,26 +393,17 @@ class MainActivity : Activity() {
 
     companion object {
         const val SCAN = "scan"
-        private const val MODE = "odhaleni"
+        private const val PAGE = "stranka"
         private const val FILTER = "vyber"
         private var table: Table? = null
         private var facing = false
         private var round: Game? = null // přežije zavření aktivity, okno nad přehrávačem ji potřebuje
         private const val BONUS = "zetony"
-        const val TOKENS = "Hráč řekne interpreta a název nahlas, než kartičku umístí. Po otočení kartičky ostatní klepnutím uznají, co bylo správně. Za každou správnou odpověď je jeden žeton. " +
-            "Za ${Table.PRICE} žetony jde skladbu přeskočit přetažením kartičky na koš. Skladba, která se nespustila, se mění zdarma. Změna platí od další hry."
         const val SOUND = "zvuk"
         private const val SOUND_USE = "Vizualizace může reagovat na právě hranou skladbu. Potřebuje k tomu oprávnění k mikrofonu: když telefon nepředá zvuk přehrávače přímo, aplikace během hry poslouchá hudbu z reproduktoru. Zvuk se neukládá ani neodesílá. Bez oprávnění se obraz jen klidně vlní."
-        const val LIGHTS = "Vypnutá vizualizace nechá jen barvu stolu. Volba Podle hudby: $SOUND_USE"
-        const val VOLUME = "Hlasitost vyrovnává YouTube Music. Zapnutí: Nastavení, Přehrávání, Stálá hlasitost (Consistent volume). " +
+        private const val VOLUME = "Hlasitost vyrovnává YouTube Music. Zapnutí: Nastavení, Přehrávání, Stálá hlasitost (Consistent volume). " +
             "Názvy se mohou podle verze lišit."
-        const val RULES = "Bez kartiček: aplikace pustí náhodnou skladbu. Každý napíše svůj tip na rok na papírek. " +
-            "Odpověď se zobrazí podle zvolené možnosti nebo tlačítkem. Bod získává nejbližší tip.\n\nNa obrazovce: až 8 hráčů se střídá u jednoho telefonu nebo tabletu. Každý má svou časovou osu a skrytou kartičku " +
-            "do ní vkládá přetažením. Po umístění se kartička otočí. Správně zařazená zůstává, špatná se odloží. Vyhrává první osa s deseti kartičkami. Skladbu přeskočí přetažení kartičky na koš. Se zapnutými bonusy to stojí ${Table.PRICE} žetony, skladba, která se nespustila, se mění zdarma. Na tabletu mohou dva hráči sedět proti sobě, každý má osu na své straně.\n\nS tištěnými kartičkami:\n\n1. Každý hráč nebo tým dostane jednu kartičku a položí ji rokem nahoru. To je začátek jeho časové osy.\n\n" +
-            "2. Hráč na tahu načte další kartičku QR kódem, stranu s rokem nikdo nevidí. Pustí se skladba.\n\n" +
-            "3. Hráč položí kartičku na místo v časové ose, kam podle něj rokem patří. Potom se otočí.\n\n" +
-            "4. Správně zařazená kartička zůstává, špatně zařazená se odloží. Stejný rok může být na kterékoli straně.\n\n" +
-            "5. Vyhrává první osa s deseti kartičkami.\n\n" +
-            "Těžší varianta: k zařazení je potřeba uhodnout i interpreta a název."
+        private const val COVER = "Pro zakrytí názvu skladby je potřeba povolit zobrazení přes ostatní aplikace. " +
+            "Pokud systém volbu blokuje: Nastavení, Aplikace, Hity, nabídka se třemi tečkami, Povolit omezená nastavení."
     }
 }

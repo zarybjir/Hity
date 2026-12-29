@@ -48,12 +48,16 @@ fun Context.chip(text: String, on: Boolean, off: Int = 0x701C2238, onChange: (Bo
     buttonDrawable = null
     minHeight = dp(48)
     setPadding(dp(4), dp(4), dp(4), dp(4))
-    val checked = intArrayOf(android.R.attr.state_checked)
-    setTextColor(ColorStateList(arrayOf(checked, intArrayOf()), intArrayOf(INK, CREAM)))
-    fun shape(fill: Int) = glass(fill, 12)
-    background = StateListDrawable().apply { addState(checked, shape(YELLOW)); addState(intArrayOf(), shape(off)) }
+    pill(this, off)
     isChecked = on
     setOnCheckedChangeListener { _, c -> onChange(c) }
+}
+
+/** Vybraná možnost je žlutá, ostatní skleněné. */
+fun Context.pill(view: TextView, off: Int = 0x701C2238) {
+    val checked = intArrayOf(android.R.attr.state_checked)
+    view.setTextColor(ColorStateList(arrayOf(checked, intArrayOf()), intArrayOf(INK, CREAM)))
+    view.background = StateListDrawable().apply { addState(checked, glass(YELLOW, 12)); addState(intArrayOf(), glass(off, 12)) }
 }
 
 fun Context.glass(color: Int, radius: Int = 14) = GradientDrawable().apply {

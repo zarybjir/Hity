@@ -77,7 +77,7 @@ class TableTest {
     @Test fun deckStartsWithUnheardSongs() {
         val all = songs(*IntArray(20) { 1950 + it })
         val game = Game(Random(1)).also { it.songs = all }
-        val heard = List(5) { game.next() }.toSet()
+        val heard = game.deck().take(5).onEach(game::mark).toSet()
         val deck = game.deck()
         assertEquals(all.toSet(), deck.toSet())
         assertEquals(heard, deck.takeLast(5).toSet())
