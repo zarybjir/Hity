@@ -1,11 +1,11 @@
 // Hudba hýbe celým obrazem: nástup ho přitáhne ke kartičce a pošle od ní vlnu, hlasitost řídí jas a záři.
 uniform float uPulse, uSwell; uniform vec2 uMid, uShape; uniform vec3 uWaves[6]; // vlna: stáří, síla, podíl výšek
 uniform vec4 uTouch[6], uSlide[6]; // prsty: místo, síla, stáří; rychlost
-float tap = 0.; // světlo pod prsty, nastaví ho finger
-vec2 finger(vec2 p) { // prst obraz pod sebou vyboulí, táhne za sebou a klepnutí od něj pošle kruh
-  vec2 o = vec2(0); for (int i = 0; i < 6; i++) { vec4 t = uTouch[i]; if (t.z < .01 && t.w > 1.2) continue; vec2 q = p - t.xy; float r = length(q) + 1e-4, e = t.z * exp(-r * r * 30.), d = (r - .05 - t.w * .85) / .055, a = exp(-t.w * 2.6) * smoothstep(0., .05, t.w) * exp(-d * d * .22) * cos(d * 1.7);
-    o -= q * .75 * e + uSlide[i].xy * .08 * e + q / r * a * .06; tap += e * .75 + a * .75; }
-  tap = max(tap, 0.); return o;
+float tap = 0.; // světlo na vlnách a pod prsty, nastaví ho finger
+vec2 finger(vec2 p) { // vlnky lámou obraz jako voda, prst ho pod sebou lehce vyboulí a táhne
+  vec3 w = pond(gl_FragCoord.xy); vec2 o = w.xy * .15; tap = max(w.z, 0.) * .9 + min(deepness, 1.) * .5;
+  for (int i = 0; i < 6; i++) { vec4 t = uTouch[i]; if (t.z < .01) continue; vec2 q = p - t.xy; float r = length(q) + 1e-4, e = t.z * exp(-r * r * 60.); o -= q * .5 * e + uSlide[i].xy * .05 * e; tap += e * .32; }
+  return o;
 }
 vec3 stir(vec2 uv, float force) { // posunuté místo a světlo na hřebeni vln
   vec2 p = (uv - uMid) * uShape; float r = length(p) + 1e-4, k = 1. - (.055 * uPulse + .02 * uSwell) * force, l = 0.;

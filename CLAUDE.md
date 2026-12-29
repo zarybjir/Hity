@@ -15,7 +15,8 @@
 - Zakrytí se skrývá až v `MainActivity.handle`, dřív by problikl název.
 - Celá obrazovka je ve `Full.kt`. Lišty (na tabletu i panel s aplikacemi) schová jen okno s fokusem, proto stůl nad přehrávačem nemá `FLAG_NOT_FOCUSABLE`, a pod lišty sahá díky `fitInsetsTypes = 0`. Každý nový dialog potřebuje `fullscreen()`. Když se skladba nerozehraje, `Cover.active(false)` přenechá fokus přehrávači a `Player.shy` si to pamatuje.
 - S volbou YouTube Premium (`Player.minimize`) se přehrávač po rozehrání minimalizuje: pod stůl se otevře `MainActivity` s doplňkem `UNDER` a nic nedělá, její obsah je pod stolem skrytý. Zpátky ho vrací `Player.front`. Když na pozadí ztichne (systém ho zastaví i po 10 s), vrátí se sám a do změny volby se už neminimalizuje.
-- Dotyky rozděluje `BoardView.begin`: hádaná kartička, odkrytá kartička, obraz (`Stage.touch`), paleta (`Press`). Ve scénách jsou jako `uTouch` a `uSlide`, společnou reakci mají v `_prevod.glsl` (`finger`), částice v `_telo.glsl` a kapaliny v `_tok.glsl` (`poke`, `drip`, barvu určuje `PAINT`).
+- Dotyky rozděluje `BoardView.begin`: hádaná kartička, odkrytá kartička, stůl (`Stage.touch`). Ve scénách jsou jako `uTouch` a `uSlide`, společnou reakci mají v `_prevod.glsl` (`finger`), částice v `_telo.glsl` a kapaliny v `_tok.glsl` (`poke`, `drip`, barvu určuje `PAINT`).
+- Světlo palet, předání tahu a vlnky kreslí `_slozeni.glsl` (`lamps`, `pond`) přes celý stůl, plátno v `BoardView` má jen jednoduchou náhradu pro telefon bez grafického čipu (`plain`). Stav posílá `BoardView.shift` v poli `Stage.lamps`. Vlna je elipsa (vodorovně krát 0,62), stejný výpočet má `far` pro nadzvednutí kartiček. Hladinu počítá `_voda.glsl` stálým krokem 270 za sekundu. Uživatel nechce záblesk celé plochy.
 - V shaderech nedávat příkaz za komentář `//` na stejný řádek. Takto od v18 do v23 nefungoval pohyb obrazu s hudbou.
 - Odkaz nemusí skladbu spustit. Po 6 s ticha se zkusí vyhledání (YouTube Music, Spotify). Na telefonu zatím neověřeno.
 - Po konci skladby může přehrávač sám pokračovat jinou. Aplikace to nepozná.
@@ -43,7 +44,7 @@ Roky byly 2026-12-28 ověřené vyhledáváním (Discogs, Supraphonline, Wikiped
 - Filmové a seriálové písně mají rok premiéry (Lásko má, já stůňu; Když máš v chalupě orchestrion; Severní vítr).
 
 # Stav a další krok (2026-12-29)
-- Vydaná je v24. Trvalý podpis je od v2, jen přes v1 aktualizovat nejde.
+- Vydaná je v25. Trvalý podpis je od v2, jen přes v1 aktualizovat nejde.
 - Hotové: 349 českých a 660 světových skladeb, dvě sady černých kartiček s odkazem na YouTube, výběr podle původu, dekád a žánru, hra na zařízení pro 1 až 8 hráčů a s tištěnými kartami (`MainActivity.kt` stránky úvod, nastavení a nápověda, `Menu.kt` jejich prvky a značky, `Table.kt` pravidla, `BoardView.kt` stůl a přetahování, `Glow.kt` čtení zvuku a sklo, `Spectrum.kt` rozbor zvuku, `Mood.kt` vzhledy stolu a vizualizace podle švihu a žánru, `Stage.kt` jejich vykreslení grafickým čipem). Nic se zatím netisklo.
 1. Na telefonu ověřit: zda se skladba v YouTube Music spustí sama, zakrytí, výběr v nastavení, přetahování kartiček, zda vizualizace reagují na skutečnou hudbu, zda úsek začne od refrénu, koš, žetony (cena jen když skladba opravdu hrála), plynulost na tabletu, vyrovnání hlasitosti, čtečku na vytištěném archu.
 2. Vytisknout všechny archy.

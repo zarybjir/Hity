@@ -73,6 +73,8 @@ Automatické rozpoznání řečené odpovědi, iPhone, přihlášení ke Spotify
 - 2026-12-29: na přání uživatele je v nastavení volba YouTube Premium. Zapnutá po spuštění skladby přehrávač minimalizuje a pod stolem zůstane jen hra. Výchozí je vypnuto, bez předplatného by přehrávač na pozadí ztichl. Když se to stane, aplikace ho sama vrátí. Ověřeno v emulátoru s náhradním přehrávačem.
 - 2026-12-29: na přání uživatele stůl reaguje na dotyk mimo kartičky. Obraz se pod prstem vyboulí a rozzáří svou barvou, klepnutí pošle vlnu, částice uhýbají a do kapaliny prst pouští barvu. V paletě se rozsvítí sklo v barvě hráče. Odkrytou kartičku zvětší nebo zmenší jen klepnutí na ni.
 - 2026-12-29: na přání uživatele je předání tahu výraznější. Paleta naskočí nad stálý jas a do půl sekundy se na něj usadí.
+- 2026-12-29: záblesk palety se uživateli nelíbil. Při předání tahu teď vyjde od předchozího hráče vějíř světelných vláken, přejde stolem, odhalí novou vizualizaci a rozsvítí paletu dalšího hráče. Kartičky na cestě lehce nadzvedne. U jedné palety vychází od spodního okraje. Trvá sekundu. Paleta svítí jako prosvícená voda a dotyk na ní i na obrazu dělá vlnky, které se odrážejí od okrajů.
+- 2026-12-29: na přání uživatele má hlavní menu křížek, který zavře aplikaci i hudbu.
 
 ## Později
 - Jména hráčů, výběr podle počtu zhlédnutí, bodování, verze pro iPhone.

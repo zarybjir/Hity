@@ -143,7 +143,6 @@ class Rim(private val table: Table, private val facing: Boolean, private val den
     private val on = FloatArray(n) { if (it == table.turn) 1f else 0f }
     private val shown = FloatArray(n) { table.score(it).toFloat() }
     private val flash = FloatArray(n)
-    private var woke = 0f // jak dlouho je hráč na tahu
     private var miss = 0f
     private var end = 0f
     private var since = 0f
@@ -157,14 +156,6 @@ class Rim(private val table: Table, private val facing: Boolean, private val den
 
     /** Jak moc je hráč na tahu, mění se plynule. */
     fun power(player: Int) = on[player]
-
-    /** Záblesk při předání tahu: za desetinu sekundy naskočí nad stálý jas a do půl sekundy se na něj usadí. */
-    fun flare(player: Int): Float {
-        if (player != turn || table.phase == Table.Phase.OVER || woke > 0.55f) return 0f
-        if (woke < 0.1f) return woke / 0.1f
-        val k = (1 - (woke - 0.17f) / 0.38f).coerceAtMost(1f)
-        return k * k * (3 - 2 * k)
-    }
 
     fun size(w: Float, h: Float) {
         this.w = w; this.h = h
@@ -205,10 +196,10 @@ class Rim(private val table: Table, private val facing: Boolean, private val den
         c.drawPath(part, line)
     }
 
-    /** [level] je síla hudby, dílky hráče na tahu s ní tepou. */
-    fun draw(c: Canvas, dt: Float, level: Float) {
+    /** [level] je síla hudby, dílky hráče na tahu s ní tepou. [plain]: stůl nesvítí z grafického čipu, světlo se nakreslí jednoduše. */
+    fun draw(c: Canvas, dt: Float, level: Float, plain: Boolean) {
         time += dt
-        if (turn != table.turn) { goal += (table.turn - turn + n) % n; turn = table.turn; woke = 0f } else woke += dt
+        if (turn != table.turn) { goal += (table.turn - turn + n) % n; turn = table.turn }
         spin += (goal - spin) * (1 - exp(-dt * 4.5f))
         val over = table.phase == Table.Phase.OVER
         end += ((if (over) 1f else 0f) - end) * (1 - exp(-dt * 2.5f))
@@ -217,20 +208,18 @@ class Rim(private val table: Table, private val facing: Boolean, private val den
         val flood = end * (1 - ((since - 4) / 1.5f).coerceIn(0f, 1f))
         val winners = if (over) table.winners else emptyList()
         for (p in 0 until n) {
-            on[p] += ((if (if (over) p in winners else p == table.turn) 1f else 0f) - on[p]) * (1 - exp(-dt * if (p == turn) 22 else 9))
+            on[p] += ((if (if (over) p in winners else p == table.turn) 1f else 0f) - on[p]) * (1 - exp(-dt * 7))
             val to = table.score(p).toFloat()
             if (shown[p] < to) { shown[p] = min(to, shown[p] + dt * 1.6f); if (shown[p] == to) flash[p] = 1f } else shown[p] = to
             flash[p] *= exp(-dt * 2.2f)
         }
         miss += ((if (table.phase == Table.Phase.SHOWN && !table.correct) 1f else 0f) - miss) * (1 - exp(-dt * 6))
 
-        for (p in 0 until n) if (on[p] > 0.01f && beams.isNotEmpty()) {
+        if (plain) for (p in 0 until n) if (on[p] > 0.01f && beams.isNotEmpty()) {
             c.save()
             if (facing && p == 1) c.rotate(180f, w / 2, h / 2)
             fill.shader = beams[p]; fill.alpha = (255 * on[p] * (0.62f + 0.38f * level)).toInt()
             c.drawRect(0f, h * 0.45f, w, h, fill)
-            val f = flare(p)
-            if (f > 0) { fill.alpha = (255 * f).toInt(); c.drawRect(0f, h * 0.45f, w, h, fill) }
             c.restore()
         }
         fill.shader = null

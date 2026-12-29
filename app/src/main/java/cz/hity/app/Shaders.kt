@@ -38,6 +38,8 @@ object Shaders {
     /** Celý stůl a záře. */
     fun table(ctx: Context) = read(ctx, "_slozeni").replace("//PREVOD", read(ctx, "_prevod"))
     fun halo(ctx: Context) = read(ctx, "_zare")
+    /** Vlny pod sklem. */
+    fun water(ctx: Context) = read(ctx, "_voda")
 
     fun recipe(ctx: Context, name: String): Recipe {
         val text = read(ctx, name); val base = read(ctx, "_spolecne")
@@ -160,7 +162,7 @@ object Shaders {
             }
             glDeleteProgram(p)
         }
-        one(table(ctx)); one(halo(ctx)); one(COPY)
+        one(table(ctx)); one(halo(ctx)); one(COPY); if (wide) one(water(ctx))
         val files = Motif.entries.map { it.file }.distinct()
         files.forEachIndexed { i, name ->
             try {

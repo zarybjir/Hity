@@ -65,6 +65,11 @@ class Stage(private val ctx: Context) : TextureView(ctx), TextureView.SurfaceTex
         if (isAttachedToWindow) { if (song == null) beat.stop() else beat.start() }
     }
 
+    /** Světlo palet: dva obdélníky, barvy a síly po vlně a před ní, čelo vlny (střed, poloměr, síla). Pixely odspodu jako v grafickém čipu. */
+    @Volatile var lamps = FloatArray(28).also { it[26] = 9f }
+    /** Zaoblení palet v pixelech. */
+    @Volatile var corner = 1f
+
     /** Prst na stole, místo je v pixelech plochy. */
     private class Finger { @Volatile var id = -1; @Volatile var toX = 0f; @Volatile var toY = 0f; @Volatile var fresh = false; var x = 0f; var y = 0f; var vx = 0f; var vy = 0f; var press = 0f; var age = 9f; var seed = 0f }
     private val fingers = List(6) { Finger() }
@@ -110,6 +115,10 @@ class Stage(private val ctx: Context) : TextureView(ctx), TextureView.SurfaceTex
         private var scene = 0
         private var table = 0
         private var copy = 0
+        private var water = 0
+        private var pond: Array<Canvas>? = null // hladina pod sklem, bez světla s velkým rozsahem není
+        private var debt = 0f
+        private val spots = FloatArray(4 * 6) // prsty v souřadnicích celého stolu
         private val places = HashMap<String, Int>()
         private var audio = 0
         private val pictures = IntArray(2)
@@ -192,6 +201,7 @@ class Stage(private val ctx: Context) : TextureView(ctx), TextureView.SurfaceTex
             table = Shaders.program(Shaders.table(ctx))
             halo = Shaders.program(Shaders.halo(ctx))
             copy = Shaders.program(Shaders.COPY)
+            if (wideLight) water = Shaders.program(Shaders.water(ctx))
             glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
             audio = texture(ROWS, ROWS, GL_REPEAT, GL_LINEAR)
             // Prázdná historie: žádná pásma, vlna uprostřed.
@@ -322,6 +332,7 @@ class Stage(private val ctx: Context) : TextureView(ctx), TextureView.SurfaceTex
             val s = space ?: Space(full, full.centerX(), full.centerY(), min(full.width(), full.height()) * 0.16f)
             val bw = max(16f, s.box.width()); val bh = max(16f, s.box.height())
             feel(s, min(bw, bh), dt)
+            wave(dt)
             if (scenes) {
                 // Telefon, který nestíhá, počítá menší obraz.
                 if (settle > 0) settle-- else pace += (passed - pace) * 0.03f // zdržení při výměně scény není slabost telefonu
@@ -344,9 +355,14 @@ class Stage(private val ctx: Context) : TextureView(ctx), TextureView.SurfaceTex
                     bind(1, it.picture); glActiveTexture(GL_TEXTURE0)
                 }
             }
+            pond?.let { bind(2, it[0].picture); glActiveTexture(GL_TEXTURE0) }
             glBindFramebuffer(GL_FRAMEBUFFER, 0)
             glViewport(0, 0, width, height)
             glUseProgram(table)
+            glUniform1i(place(table, "uPond"), 2); glUniform1f(place(table, "uWet"), if (pond != null) 1f else 0f)
+            val lamps = lamps
+            glUniform4fv(place(table, "uSeat"), 2, lamps.copyOfRange(0, 8), 0); glUniform4fv(place(table, "uNow"), 2, lamps.copyOfRange(8, 16), 0); glUniform4fv(place(table, "uWas"), 2, lamps.copyOfRange(16, 24), 0)
+            glUniform4f(place(table, "uWave"), lamps[24], lamps[25], lamps[26], lamps[27]); glUniform1f(place(table, "uCorner"), corner); glUniform1f(place(table, "uClock"), time)
             glUniform1f(place(table, "uLight"), if (light && scenes) 1f else 0f)
             glUniform1i(place(table, "uGlow"), 1)
             glUniform1i(place(table, "uScene"), 0)
@@ -364,6 +380,28 @@ class Stage(private val ctx: Context) : TextureView(ctx), TextureView.SurfaceTex
             glUniform3fv(place(table, "uWaves"), 6, waves, 0)
             glUniform4fv(place(table, "uTouch"), 6, touches, 0); glUniform4fv(place(table, "uSlide"), 6, slides, 0)
             glDrawArrays(GL_TRIANGLES, 0, 3)
+        }
+
+        /** Vlny se počítají v malé mřížce stálým krokem, aby na každém telefonu běžely stejně rychle. */
+        private fun wave(dt: Float) {
+            if (water == 0) return
+            val unit = min(width, height).toFloat()
+            val gw = if (width > height) 288 else 180; val gh = max(16, gw * height / width)
+            val p = pond?.takeIf { it[0].w == gw && it[0].h == gh } ?: run { pond?.forEach { it.free() }; Array(2) { Canvas(gw, gh, true) }.also { pond = it } }
+            fingers.forEachIndexed { i, f -> spots[4 * i] = f.x / unit; spots[4 * i + 1] = (height - f.y) / unit; spots[4 * i + 2] = touches[4 * i + 2]; spots[4 * i + 3] = touches[4 * i + 3] }
+            debt = min(8f, debt + dt * 270)
+            var first = true
+            glUseProgram(water)
+            glUniform1i(place(water, "uPond"), 0); glUniform1f(place(water, "uKeep"), 0.9935f)
+            glUniform2f(place(water, "uGrid"), gw.toFloat(), gh.toFloat()); glUniform2f(place(water, "uSpan"), width / unit, height / unit)
+            glUniform4fv(place(water, "uTouch"), 6, spots, 0); glUniform4fv(place(water, "uSlide"), 6, slides, 0)
+            val l = lamps
+            glUniform4f(place(water, "uFront"), l[24] / unit, l[25] / unit, l[26], l[27])
+            while (debt >= 1) {
+                debt -= 1
+                glUniform1f(place(water, "uFirst"), if (first) 1f else 0f); first = false
+                bind(0, p[0].picture); p[1].open(); glDrawArrays(GL_TRIANGLES, 0, 3); p.reverse()
+            }
         }
 
         /** Pohyb prstů převede do souřadnic scény. Po zvednutí stisk krátce doznívá. */

@@ -107,10 +107,19 @@ class MainActivity : Activity() {
         }
         val options = small(Pic.Kind.SETTINGS, "Nastavení") { message = ""; open(Page.SETTINGS) }
         val guide = small(Pic.Kind.HELP, "Nápověda") { message = ""; open(Page.HELP) }
+        val close = button("", 0, CREAM) { quit() }.apply {
+            contentDescription = "Ukončit hru"; minWidth = 0; minimumWidth = 0; setPadding(0, 0, 0, 0)
+            foreground = InsetDrawable(Pic(Pic.Kind.CLOSE, CREAM), dp(14))
+        }
+        // V rohu je křížek jen tam, kde nezakryje jiné tlačítko, jinak stojí v řadě vedle nápovědy.
+        val most = dp(1000) // na velkém tabletu by se volby zbytečně roztáhly
+        val room = resources.displayMetrics.widthPixels - most
+        val corner = !side || room / 2 >= dp(76)
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         if (side) {
             fun own() = LinearLayout.LayoutParams(dp(168), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12) }
             row.addView(name, share(0)); row.addView(options, own()); row.addView(guide, own())
+            if (!corner) row.addView(close, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(12) })
             box.addView(row, wide(0)); box.addView(modes, wide(dp(18)))
         } else {
             row.addView(options, share(0)); row.addView(guide, share(dp(12)))
@@ -127,10 +136,18 @@ class MainActivity : Activity() {
         }
         box.addView(permit, wide(dp(14)))
         showPermit()
-        val most = dp(1000) // na velkém tabletu by se volby zbytečně roztáhly
-        val room = resources.displayMetrics.widthPixels - most
         if (room > 0) box.setPadding(room / 2, dp(16), room / 2, dp(16))
-        return ScrollView(this).apply { isFillViewport = true; addView(box) }
+        return FrameLayout(this).apply {
+            addView(ScrollView(context).apply { isFillViewport = true; addView(box) })
+            if (corner) addView(close, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.TOP or Gravity.END).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) })
+        }
+    }
+
+    /** Zavře celou aplikaci i s hudbou, kterou pustila. */
+    private fun quit() {
+        if (Player.heard) Player.stop(this)
+        Listening.stop(this)
+        finishAndRemoveTask()
     }
 
     /** Samostatná stránka s návratem. Na šířku jsou oddíly ve dvou sloupcích. */

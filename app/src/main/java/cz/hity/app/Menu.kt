@@ -21,7 +21,7 @@ import android.widget.Switch
 
 /** Kreslené značky v menu. Plocha je 24 × 24 dílků. */
 class Pic(private val kind: Kind, private val color: Int) : Drawable() {
-    enum class Kind { DEVICE, CARDS, SETTINGS, HELP, BACK, SONGS, PLAY, LIGHT, APP }
+    enum class Kind { DEVICE, CARDS, SETTINGS, HELP, BACK, SONGS, PLAY, LIGHT, APP, CLOSE }
 
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = this@Pic.color; style = Paint.Style.STROKE; strokeWidth = 1.7f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val full = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = this@Pic.color }
@@ -48,6 +48,7 @@ class Pic(private val kind: Kind, private val color: Int) : Drawable() {
             Kind.SONGS -> { lines(9f, 17f, 9f, 5f, 9f, 5f, 19f, 3.5f, 19f, 3.5f, 19f, 15f); c.drawOval(4.4f, 14.6f, 9.8f, 19.4f, full); c.drawOval(14.4f, 12.6f, 19.8f, 17.4f, full) }
             Kind.PLAY -> { c.drawCircle(12f, 12f, 9.5f, line); lines(10f, 8f, 16f, 12f, 16f, 12f, 10f, 16f, 10f, 16f, 10f, 8f) }
             Kind.LIGHT -> for ((i, h) in listOf(3f, 7f, 9.5f, 5f, 8f, 3f).withIndex()) { val x = 3.5f + 3.4f * i; lines(x, 12 - h, x, 12 + h) }
+            Kind.CLOSE -> lines(6f, 6f, 18f, 18f, 18f, 6f, 6f, 18f)
             Kind.APP -> { box(6f, 1.5f, 18f, 22.5f, 2.6f); lines(10.5f, 19f, 13.5f, 19f) }
         }
         c.restore()

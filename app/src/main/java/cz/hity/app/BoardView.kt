@@ -8,7 +8,6 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -120,10 +119,12 @@ class BoardView(context: Context, private val table: Table, private val facing: 
     private val box0 = RectF() // deska právě kresleného hráče
     /** Světlo v desce hráče na tahu, nejsilnější u hran. */
     private val lamps = List(8) { val c = Mark.color(it) and 0xFFFFFF; LinearGradient(0f, 0f, 0f, 1f, intArrayOf(c or (0xD8 shl 24), c or (0x78 shl 24), c or (0x70 shl 24), c or (0xC0 shl 24)), floatArrayOf(0f, 0.3f, 0.65f, 1f), Shader.TileMode.CLAMP) }
-    private val drops = List(8) { val c = Mark.color(it) and 0xFFFFFF; RadialGradient(0f, 0f, 1f, intArrayOf(0xE0FFFFFF.toInt(), c or (0xB0 shl 24), c or (0x40 shl 24), c), floatArrayOf(0f, 0.22f, 0.6f, 1f), Shader.TileMode.CLAMP) }
-    /** Dotyk na paletě mimo kartičky, vizualizace si své dotyky řeší sama. */
-    private class Press(val id: Int, var x: Float, var y: Float) { var held = true; var age = 0f; var power = 0f }
-    private val presses = mutableListOf<Press>()
+    /** Komu právě svítí paleta na jednotlivých místech, -1 nikomu. Změnu přinese vlna světla. */
+    private var lit = IntArray(2) { -1 }
+    private var was = IntArray(2) { -1 }
+    private var from = -1 // místo, od kterého vlna vyšla, -1 střed stolu
+    private var reach = 9f
+    private var since = 9f
     private var hand = -1 // prst, který drží hádanou kartičku
     private val gloss = LinearGradient(0f, -0.5f, 0f, 0.5f, 0x40FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
 
@@ -245,7 +246,6 @@ class BoardView(context: Context, private val table: Table, private val facing: 
                 val p = e.getPointerId(k); val x = e.getX(k); val y = e.getY(k)
                 if (dragging && p == hand) blind?.let { move(it, own(x, width), own(y, height)) } else {
                     stage.touch(p, x, y, false)
-                    presses.forEach { if (it.held && it.id == p) { it.x = x; it.y = y } }
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (dragging && id == hand) {
@@ -260,7 +260,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
     /** Souřadnice z pohledu hráče na tahu. */
     private fun own(v: Float, size: Int) = if (seat.index == 1) size - v else v
 
-    private fun release(id: Int? = null) { if (id == null) (0..31).forEach { stage.lift(it) } else stage.lift(id); presses.forEach { if (id == null || it.id == id) it.held = false } }
+    private fun release(id: Int? = null) { if (id == null) (0..31).forEach { stage.lift(it) } else stage.lift(id) }
 
     /** Prst vezme hádanou kartičku, zvětší odkrytou, nebo se dotkne stolu. */
     private fun begin(id: Int, x: Float, y: Float) {
@@ -279,7 +279,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
             if (hit) { SystemClock.uptimeMillis().let { bigTill = if (it < bigTill) it else it + 5000 }; return }
             if (s.rows.any { r -> r.any { abs(sx - it.x) < s.size * 0.46f && abs(sy - it.y) < s.size * 0.46f } }) return
         }
-        if (y in space.top..space.bottom) stage.touch(id, x, y, true) else presses += Press(id, x, y)
+        stage.touch(id, x, y, true)
     }
 
     /** Kartička je kousek nad prstem, aby na ni bylo vidět. */
@@ -358,13 +358,13 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         val level = glow.draw(canvas, dt)
         probe?.draw(canvas, space, middle, card, dt)
         rings += dt * (12 + 70 * level)
-        rim.draw(canvas, dt, level)
+        rim.draw(canvas, dt, level, !stage.drawing)
+        shift(dt)
         purses()
         if (probe == null) glow.hint(canvas, space.bottom - 6 * resources.displayMetrics.density)
 
         for (s in seats) turned(canvas, s) {
             zone(canvas, s, level, now)
-            pressed(canvas, s, dt)
             coins(canvas, s, now)
             if (s === seat && gapRow >= 0) gap(canvas, s)
             leaving?.takeIf { it.first === s }?.let { (_, t) ->
@@ -377,7 +377,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
                 }
             }
             val placed = if (s === seat && table.phase != Table.Phase.PLACING) s.rows.flatten().getOrNull(table.place) else null
-            for (t in s.rows.flatten()) if (t !== placed) at(canvas, t) { face(canvas, t, s.size) }
+            for (t in s.rows.flatten()) if (t !== placed) at(canvas, t) { val k = lift(s, t); if (k > 0.01f) canvas.scale(1 + 0.09f * k, 1 + 0.09f * k); face(canvas, t, s.size, k) }
             placed?.let { t ->
                 // Otočení: zúží se rubem, rozšíří se s rokem.
                 val flip = ((now - flipAt) / 480f).coerceIn(0f, 1f)
@@ -402,7 +402,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
                 canvas.restore()
             }
             // Deska čekajícího hráče naproti pohasne i s kartičkami.
-            if (facing) shade(canvas, 1 - rim.power(s.index))
+            if (facing) shade(canvas, 1 - light(s))
         }
         if (blind != null || thrown != null) turned(canvas, seat) {
             bin(canvas, dt)
@@ -464,7 +464,8 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         // Kouřové sklo položené na stole: stín, tmavá výplň, lesk shora a zkosená hrana.
         fill.color = 0x0E000000
         for (k in 5 downTo 1) canvas.drawRoundRect(box.left - k * p * 0.4f, box.top + p * 0.5f, box.right + k * p * 0.4f, box.bottom + k * p * 0.5f, c, c, fill)
-        fill.color = if (glow.bright) 0xB40F1C2A.toInt() else 0x86060A14.toInt()
+        val plain = !stage.drawing // bez grafického čipu se světlo nakreslí jednoduše
+        fill.color = if (!plain) 0 else if (glow.bright) 0xB40F1C2A.toInt() else 0x86060A14.toInt()
         canvas.drawRoundRect(box, c, c, fill)
         shine.setScale(1f, h * 2); shine.postTranslate(0f, box.top)
         GLOSS.setLocalMatrix(shine); EDGE.setLocalMatrix(shine)
@@ -472,7 +473,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         canvas.drawRoundRect(box, c, c, fill)
         fill.shader = null; fill.alpha = 255
         // Deska hráče na tahu se rozsvítí v jeho barvě: záře kolem, světlo ve skle a jasná hrana. Při střídání se barvy plynule prolnou.
-        for (q in if (facing) s.index..s.index else 0 until table.players) {
+        if (plain) for (q in if (facing) s.index..s.index else 0 until table.players) {
             val k = rim.power(q)
             if (k < 0.02f) continue
             val color = Mark.color(q); val breath = 0.5f + 0.5f * sin(now / 620f); val power = k * (0.8f + 0.12f * breath + 0.08f * level)
@@ -484,16 +485,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
             fill.color = Color.BLACK; fill.shader = light; fill.alpha = (255 * power).toInt()
             canvas.drawRoundRect(box, c, c, fill)
             fill.shader = null; fill.alpha = 255
-            // Při předání tahu se paleta na okamžik rozsvítí víc, než jak pak svítí celý tah.
-            val f = rim.flare(q)
-            if (f > 0) {
-                stroke.color = color; stroke.alpha = (44 * f).toInt()
-                for (i in 1..7) { stroke.strokeWidth = p * i * 2.6f * (0.5f + 0.5f * f); canvas.drawRoundRect(box, c, c, stroke) }
-                fill.color = blend(color, Color.WHITE, 0.5f); fill.alpha = (225 * f).toInt()
-                canvas.drawRoundRect(box, c, c, fill)
-                fill.alpha = 255
-            }
-            stroke.color = blend(color, Color.WHITE, 0.6f * f); stroke.alpha = (255 * k).toInt(); stroke.strokeWidth = card * (0.05f + 0.05f * f)
+            stroke.color = color; stroke.alpha = (255 * k).toInt(); stroke.strokeWidth = card * 0.05f
             canvas.drawRoundRect(box, c, c, stroke)
             stroke.color = Color.WHITE; stroke.alpha = (200 * power).toInt(); stroke.strokeWidth = card * 0.014f
             canvas.drawRoundRect(box, c, c, stroke)
@@ -503,32 +495,47 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         stroke.shader = null; stroke.alpha = 255
     }
 
-    private fun blend(a: Int, b: Int, k: Float) = Color.rgb((Color.red(a) + (Color.red(b) - Color.red(a)) * k).toInt(), (Color.green(a) + (Color.green(b) - Color.green(a)) * k).toInt(), (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * k).toInt())
-
-    /** Světlo pod prstem ve skle palety a kruh, který se od klepnutí rozběhne. Leží pod kartičkami. */
-    private fun pressed(canvas: Canvas, s: Seat, dt: Float) {
-        val color = (if (facing) s.index else table.turn) % drops.size
-        val i = presses.iterator()
-        while (i.hasNext()) {
-            val f = i.next()
-            if (facing && (f.y < height / 2f) != (s.index == 1)) continue
-            f.age += dt
-            val on = f.held || f.age < 0.12f
-            f.power += ((if (on) 1f else 0f) - f.power) * min(1f, dt * if (on) 20 else 4)
-            if (!on && f.power < 0.02f && f.age > 1) { i.remove(); continue }
-            val x = if (s.index == 1) width - f.x else f.x; val y = if (s.index == 1) height - f.y else f.y
-            val r = card * (0.42f + 0.25f * f.power)
-            shine.setScale(r, r); shine.postTranslate(x, y)
-            fill.color = Color.BLACK; fill.shader = drops[color].apply { setLocalMatrix(shine) }; fill.alpha = (255 * f.power).toInt()
-            canvas.drawCircle(x, y, r, fill)
-            fill.shader = null; fill.alpha = 255
-            val k = 1 - f.age / 0.8f
-            if (k > 0) {
-                stroke.color = blend(Mark.color(color), Color.WHITE, 0.5f)
-                for (n in 1..3) { stroke.alpha = (110 * k * k).toInt(); stroke.strokeWidth = card * 0.022f * n * n; canvas.drawCircle(x, y, card * (0.15f + 1.7f * f.age), stroke) }
-                stroke.alpha = 255
-            }
+    /** Změnu hráče na tahu rozešle jako vlnu světla od předchozího hráče k dalšímu a předá stav vizualizaci. */
+    private fun shift(dt: Float) {
+        val over = table.phase == Table.Phase.OVER
+        val next = IntArray(2) { i -> if (i >= seats.size) -1 else if (!facing) table.turn else if (if (over) i in table.winners else i == table.turn) i else -1 }
+        if (!next.contentEquals(lit)) {
+            // Proti sobě vychází vlna od soupeře, u jedné palety od hráče, který je teď na řadě.
+            from = if (lit.all { it < 0 } || over) -1 else if (facing) 1 - table.turn else 0
+            was = lit; lit = next; since = 0f
+        } else since += dt
+        val unit = min(width, height).toFloat()
+        val k = (since / WAVE).coerceIn(0f, 1f)
+        reach = if (k >= 1) 9f else (0.02f + (if (facing) max(1.3f, height / unit + 0.2f) else max(1.3f, height / unit * 0.75f)) * (1 - (1 - k) * kotlin.math.sqrt(1 - k)))
+        val (x, y) = origin()
+        val all = FloatArray(28)
+        for (s in seats) {
+            val i = 4 * s.index; val h = s.tall; val mid = (zoneTop + zoneBottom) / 2
+            val low = if (s.index == 1) mid - h else height - mid - h
+            all[i] = side * 0.7f; all[i + 1] = low; all[i + 2] = width - side * 0.7f; all[i + 3] = low + 2 * h
+            for ((at, who) in listOf(8 to lit, 16 to was)) who[s.index].let { p -> if (p >= 0) { val c = Mark.color(p); all[at + i] = Color.red(c) / 255f; all[at + i + 1] = Color.green(c) / 255f; all[at + i + 2] = Color.blue(c) / 255f; all[at + i + 3] = 1f } }
         }
+        all[24] = x; all[25] = height - y; all[26] = reach; all[27] = if (k >= 1) 0f else min(1f, k * 8) * min(1f, (1 - k) * 3)
+        stage.corner = card * 0.144f
+        stage.lamps = all
+    }
+
+    private fun origin(): Pair<Float, Float> = width / 2f to if (from < 0) middle else if (from == 1) 0f else height.toFloat()
+    /** Vzdálenost od místa, kde vlna vznikla, ve stejné míře jako v `_slozeni.glsl`. */
+    private fun far(x: Float, y: Float): Float { val (a, b) = origin(); val u = min(width, height); return hypot((x - a) / u * 0.62f, (y - b) / u) }
+
+    /** Jak moc svítí paleta podle toho, zda k ní vlna už došla. */
+    private fun light(s: Seat): Float {
+        val y = (zoneTop + zoneBottom) / 2
+        val k = ((reach - far(width / 2f, if (s.index == 1) height - y else y)) / 0.3f).coerceIn(0f, 1f)
+        return (if (was[s.index] >= 0) 1 - k else 0f) + if (lit[s.index] >= 0) k else 0f
+    }
+
+    /** Čelo vlny kartičky postupně nadzvedne. */
+    private fun lift(s: Seat, t: Tile): Float {
+        if (reach >= 9) return 0f
+        val d = (reach - 0.05f - if (s.index == 1) far(width - t.x, height - t.y) else far(t.x, t.y)) / 0.1f
+        return kotlin.math.exp(-d * d)
     }
 
     private fun shade(canvas: Canvas, k: Float) {
@@ -661,7 +668,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         canvas.drawText("?", 0f, size * 0.13f, text)
     }
 
-    private fun face(canvas: Canvas, t: Tile, size: Float) {
+    private fun face(canvas: Canvas, t: Tile, size: Float, light: Float = 0f) {
         val r = size * 0.46f
         fill.color = 0x66000000
         canvas.drawRect(-r + size * 0.02f, -r + size * 0.03f, r + size * 0.02f, r + size * 0.03f, fill)
@@ -684,6 +691,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         canvas.drawText(t.song.year.toString(), 0f, size * 0.095f, text)
         put(canvas, t.artist!!, -size * 0.28f)
         put(canvas, t.title!!, size * 0.28f)
+        if (light > 0.01f) { square(r); fill.color = Color.WHITE; fill.alpha = (60 * light).toInt(); canvas.drawRect(box, fill); fill.alpha = 255 }
     }
 
     /** Nejvýš dva řádky, dlouhý text se zkrátí. */
@@ -701,6 +709,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
     }
 
     private companion object {
+        const val WAVE = 1.0f // jak dlouho jde světlo stolem
         // Lesk a hrana skleněné palety, výška se nastavuje maticí.
         val GLOSS = LinearGradient(0f, 0f, 0f, 1f, intArrayOf(0x4CFFFFFF, 0x1EFFFFFF, 0x08FFFFFF, 0x02FFFFFF, 0x1CFFFFFF), floatArrayOf(0f, 0.16f, 0.17f, 0.8f, 1f), Shader.TileMode.CLAMP)
         val EDGE = LinearGradient(0f, 0f, 0f, 1f, intArrayOf(0xE0FFFFFF.toInt(), 0x50C8FFF2, 0x30C8FFF2, 0xA0C8FFF2.toInt()), floatArrayOf(0f, 0.2f, 0.75f, 1f), Shader.TileMode.CLAMP)
