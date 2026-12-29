@@ -69,6 +69,7 @@ Automatické rozpoznání řečené odpovědi, iPhone, přihlášení ke Spotify
 - 2026-12-29: na přání uživatele zrušený režim bez kartiček (tipy na papírky, odhalení otočením nebo po 3 s). Skladby v balíčku se dál neopakují, dokud nezazní všechny.
 - 2026-12-29: na přání uživatele přibylo 500 skladeb (50 českých, 450 světových), čísla 511 až 1010. Starší kartičky mají stejná čísla i místo na arších. Začátek úseku se vybírá tak, aby ležel v pauze ve všech běžných délkách nahrávky. U 20 nových skladeb nejde určit, hrají od začátku.
 - 2026-12-29: na přání uživatele žádná skladba v režimu úseku nehraje od začátku. Kde nejde určit pauza před refrénem, začíná kolem třetiny. Vyřazená skladba Na shledanou v lepších časech, její číslo 649 zůstává volné, aby se nezměnila čísla ostatních kartiček.
+- 2026-12-29: na tabletu byl vidět spodní panel a za ním přehrávač. Menu i stůl teď zabírají celou obrazovku a lišty jsou skryté, vrátí je přejetí od okraje. Ověřeno v emulátoru Androidu 11 s náhradním panelem a přehrávačem. Přehrávač dál běží pod stolem: hraní na pozadí umí YouTube Music jen s Premium a skryté napojení na něj oficiálně neexistuje.
 
 ## Později
 - Jména hráčů, výběr podle počtu zhlédnutí, bodování, verze pro iPhone.

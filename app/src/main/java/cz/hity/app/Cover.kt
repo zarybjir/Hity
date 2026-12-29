@@ -282,16 +282,35 @@ object Cover {
         val p = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            // Okno musí umět získat fokus, jinak nemůže schovat systémové lišty. Klávesnici ale nepoužívá.
+            WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
             PixelFormat.OPAQUE)
         p.screenOrientation = position
         p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         box.setBackgroundColor(0xFF070812.toInt()) // nic pod oknem nesmí prosvítat ani při otáčení
+        p.underBars()
+        box.fullscreen()
         ctx.getSystemService(WindowManager::class.java).addView(box, p)
         view = box
+        active = true
         settled = false
         Listening.start(ctx)
+    }
+
+    /** Stůl je aktivní okno, jen tak může schovat systémové lišty. */
+    var active = true
+        private set
+
+    /** [on] = false přenechá aktivitu přehrávači pod stolem, stůl ho dál celý zakrývá. */
+    fun active(on: Boolean) {
+        active = on
+        val v = view ?: return
+        val p = v.layoutParams as WindowManager.LayoutParams
+        val flags = if (on) p.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv() else p.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        if (flags == p.flags) return
+        p.flags = flags
+        v.context.getSystemService(WindowManager::class.java).updateViewLayout(v, p)
     }
 
     /**

@@ -24,6 +24,9 @@ object Player {
     var heard = false
         private set
 
+    /** Přehrávač se pod stolem nerozehrál, dokud nebyl aktivním oknem. Platí do zavření aplikace. */
+    private var shy = false
+
     /** Nainstalované přehrávače, první má přednost. */
     private fun players(ctx: Context) =
         listOf(MUSIC, YOUTUBE, SPOTIFY).filter { ctx.packageManager.getLaunchIntentForPackage(it) != null }
@@ -79,6 +82,7 @@ object Player {
             override fun run() {
                 if (audio(ctx).isMusicActive) {
                     heard = true
+                    if (!Cover.active) { shy = true; Cover.active(true) }
                     if (part(ctx)) main.postDelayed({ key(ctx, KeyEvent.KEYCODE_MEDIA_PAUSE) }, SECONDS * 1000L)
                 } else if (++tries < 120) main.postDelayed(this, 250)
             }
@@ -98,11 +102,13 @@ object Player {
     /** Čas na spuštění skladby se počítá až od otevření přehrávače. */
     private fun launch(ctx: Context, player: String, song: Song) {
         val link = link(player, song, part(ctx))
+        Cover.active(!shy)
         if (link == null) search(ctx, player, song) else open(ctx, player, Intent(Intent.ACTION_VIEW, Uri.parse(link))
             .putExtra(Intent.EXTRA_REFERRER, Uri.parse("android-app://${ctx.packageName}")))
         watch(ctx)
         main.postDelayed({
             if (audio(ctx).isMusicActive) return@postDelayed
+            Cover.active(false)
             // Odkaz skladbu jen zobrazil: spustí se vyhledáním podle interpreta a názvu.
             if (link != null && canSearch(player, song)) search(ctx, player, song)
             main.postDelayed({

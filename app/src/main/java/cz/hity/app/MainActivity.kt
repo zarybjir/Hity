@@ -47,6 +47,7 @@ class MainActivity : Activity() {
         page = Page.entries[state?.getInt(PAGE) ?: 0]
         frame = FrameLayout(this).apply { dp(9).let { setPadding(it, it, it, it) } } // obsah nezasahuje na hranu skla
         setContentView(FrameLayout(this).apply { addView(Glass(context) { null }); addView(frame) })
+        window.decorView.fullscreen()
         open(page)
         Updater.listener = { t -> runOnUiThread { say(t) } }
         handle(intent)
@@ -318,7 +319,7 @@ class MainActivity : Activity() {
         if (prefs.contains(Beat.ON) || !prefs.getBoolean(Stage.SCENES, true) || !ready()) return then()
         AlertDialog.Builder(this).setTitle("Vizualizace podle hudby").setMessage(SOUND_USE)
             .setPositiveButton("Povolit") { _, _ -> askLights(then) }
-            .setNegativeButton("Bez zvuku") { _, _ -> setLights(false); then() }.show()
+            .setNegativeButton("Bez zvuku") { _, _ -> setLights(false); then() }.show().fullscreen()
     }
 
     private fun choosePlayers() {
@@ -334,6 +335,7 @@ class MainActivity : Activity() {
         }
         if (resources.configuration.smallestScreenWidthDp >= 600) box.addView(button("2 hráči proti sobě", YELLOW, INK) { choose(2, true) }, wide(dp(10)))
         dialog.show()
+        dialog.fullscreen()
     }
 
     private fun start(players: Int) {
@@ -349,7 +351,7 @@ class MainActivity : Activity() {
         if (Shaders.ready) return then()
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progressTintList = ColorStateList.valueOf(YELLOW) }
         val box = column(this).apply { setPadding(dp(24), dp(16), dp(24), dp(24)); addView(label("Poprvé po instalaci nebo aktualizaci to trvá déle.", 15f, CREAM), wide(0)); addView(bar, wide(dp(16))) }
-        val dialog = AlertDialog.Builder(this).setTitle("Načítají se vizualizace").setView(box).setCancelable(false).show()
+        val dialog = AlertDialog.Builder(this).setTitle("Načítají se vizualizace").setView(box).setCancelable(false).show().fullscreen()
         val limit = SystemClock.uptimeMillis() + 40_000
         bar.post(object : Runnable {
             override fun run() {
