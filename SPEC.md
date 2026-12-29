@@ -64,6 +64,8 @@ Automatické rozpoznání řečené odpovědi, iPhone, přihlášení ke Spotify
 - 2026-12-28: podle uživatele nebylo dost poznat, kdo hraje. Hráči na tahu se proto rozsvítí celá deska a tlačítko dalšího tahu je jen obrázek.
 - 2026-12-28: uživatel poslal vzory vizualizací a dosavadní označil za slabé. Kreslení proto dostalo světlo bez horní meze (RGBA16F) se září, částice a simulaci kapaliny. Přibylo 21 vizualizací a 18 starších, slabších nebo zdvojených, je pryč. Zkouška pustila skutečný `Stage.kt` proti knihovně GLES na počítači, plynulost na telefonu ukáže až hra.
 - 2026-12-29: uživatel hlásil, že obraz na hudbu nereaguje. Měření to potvrdilo: scény se při úderu měnily stejně jako mezi údery. Rozbor zvuku proto hledá nástupy čehokoli výrazného a hlasitost roztahuje na celý rozsah skladby. Společný převod obrazu podle nich řídí jas a záři, přitáhne obraz a pošle od kartičky vlnu, na papíře houstne barva. Mezi nástupy se pohyb skoro zastaví. Zkouška zvuku ukazuje i počet snímků za sekundu.
+- 2026-12-29: na přání uživatele se vizualizace načtou před prvním kolem. Překlad scény pro grafický čip dřív začal až s písničkou a obraz při něm stál. Všechny se teď přeloží na pozadí po otevření aplikace (`Shaders.kt`), uloží se v telefonu a hra na ně počká, nejdéle 40 s.
+- 2026-12-29: v testovací skladbě telefon uživatele hlásí po samotném virblu falešné činely. Vznikají, když telefon zesílí naplno konec dozvuku do ticha. Zkoušená oprava rušila i polovinu skutečných činelů ve skladbě, proto zůstalo původní chování.
 
 ## Později
 - Jména hráčů, výběr podle počtu zhlédnutí, bodování, verze pro iPhone.

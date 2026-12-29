@@ -25,7 +25,7 @@ import kotlin.random.Random
  * Vizualizace pod sklem. Počítá ji grafický čip ze souborů ve složce sceny ve vlastním vlákně, takže nebrzdí hru.
  * Ke scéně jde zvuk i s krátkou historií, údery a barvy skladby. Barvy vychází z ID skladby, aby neprozradily rok.
  */
-class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener {
+class Stage(private val ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener {
     /** Co se má kreslit. */
     private class Play(val motif: Motif, val look: Look, val idle: Boolean, val seed: Float, val pace: Int)
     /** Plocha pro vizualizaci v pixelech od levého horního rohu, střed skryté kartičky a polovina její strany. */
@@ -132,6 +132,7 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
         private val budgets = HashMap<Motif, Float>() // kolik bodů která vizualizace počítá, podle výkonu telefonu
         private var pace = 0.016f
         private var checked = 0f
+        private var settle = 0
 
         override fun run() {
             try {
@@ -169,9 +170,9 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
             check(EGL14.eglMakeCurrent(display, window, window, context)) { "EGL context" }
             // Světlo s velkým rozsahem jasu umí skoro každý telefon, ostatní dostanou osmibitový obraz.
             wideLight = glGetString(GL_EXTENSIONS).orEmpty().let { "EXT_color_buffer_half_float" in it || "EXT_color_buffer_float" in it }
-            table = program(read("_slozeni").replace("//PREVOD", read("_prevod")))
-            halo = program(read("_zare"))
-            copy = program(COPY)
+            table = Shaders.program(Shaders.table(ctx))
+            halo = Shaders.program(Shaders.halo(ctx))
+            copy = Shaders.program(Shaders.COPY)
             glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
             audio = texture(ROWS, ROWS, GL_REPEAT, GL_LINEAR)
             // Prázdná historie: žádná pásma, vlna uprostřed.
@@ -186,27 +187,6 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
             if (window != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, window)
             if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
             EGL14.eglReleaseThread()
-        }
-
-        private fun read(name: String) = resources.assets.open("sceny/$name.glsl").bufferedReader().readText()
-
-        private fun program(fragment: String, vertex: String = CORNERS): Int {
-            val p = glCreateProgram()
-            for ((kind, text) in listOf(GL_VERTEX_SHADER to vertex, GL_FRAGMENT_SHADER to fragment)) {
-                val s = glCreateShader(kind)
-                glShaderSource(s, text)
-                glCompileShader(s)
-                val ok = IntArray(1)
-                glGetShaderiv(s, GL_COMPILE_STATUS, ok, 0)
-                check(ok[0] == GL_TRUE) { glGetShaderInfoLog(s) }
-                glAttachShader(p, s)
-                glDeleteShader(s)
-            }
-            glLinkProgram(p)
-            val ok = IntArray(1)
-            glGetProgramiv(p, GL_LINK_STATUS, ok, 0)
-            check(ok[0] == GL_TRUE) { glGetProgramInfoLog(p) }
-            return p
         }
 
         private fun texture(w: Int, h: Int, wrap: Int, small: Int, deep: Boolean = false): Int {
@@ -275,28 +255,17 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
             fun free() = (flow + press + dye).forEach { it.free() }
         }
 
-        /** Rozdělí soubor scény na obraz, částice a kapalinu a všechno přeloží. */
+        /** Připraví programy scény. */
         private fun build(name: String) {
             for (p in listOf(scene, dots) + steps.toList()) if (p != 0) glDeleteProgram(p)
             scene = 0; dots = 0; steps = IntArray(0); amount = 0
             places.clear()
-            val text = read(name); val was = light; val base = read("_spolecne")
-            light = LIGHT in text
-            fun kind(vararg names: String) = base.replaceFirst("\n", names.joinToString("", "\n") { "#define $it\n" })
-            val parts = Regex("(?m)^// (TELO|TOK) (.*)$").findAll(text).toList()
-            val body = { i: Int -> text.substring(parts[i].range.last + 1, parts.getOrNull(i + 1)?.range?.first ?: text.length) }
-            scene = program((if (light) kind("LIGHT") else base) + text.substring(0, parts.firstOrNull()?.range?.first ?: text.length))
-            parts.forEachIndexed { i, m ->
-                val set = m.groupValues[2].trim().split(' ')
-                if (m.groupValues[1] == "TELO") {
-                    amount = set[0].toInt(); ink = set.getOrNull(1) == "inkoust"
-                    dots = program(read("_tecka"), kind("BODY") + read("_telo") + body(i))
-                } else if (wideLight) {
-                    dry = set[0].toFloat()
-                    steps = IntArray(5) { k -> program(kind("BODY", "STEP $k", "WHIRL ${set[1]}") + "\nout vec4 outColor;\n" + body(i) + read("_tok")) }
-                }
-            }
-            check(wideLight || parts.none { it.groupValues[1] == "TOK" }) { "kapalina potřebuje světlo s velkým rozsahem" }
+            val was = light; val r = Shaders.recipe(ctx, name)
+            light = r.light
+            scene = Shaders.program(r.image)
+            r.dots?.let { dots = Shaders.program(it.first, it.second); amount = r.amount; ink = r.ink }
+            check(wideLight || r.steps.isEmpty()) { "kapalina potřebuje světlo s velkým rozsahem" }
+            steps = IntArray(r.steps.size) { Shaders.program(r.steps[it]) }; dry = r.dry
             fluid?.free(); fluid = null
             if (was != light) { // obraz jiného druhu se založí znovu
                 if (w > 0) { glDeleteTextures(2, pictures, 0); glDeleteFramebuffers(2, frames, 0); shine?.free(); shine = null }
@@ -319,6 +288,7 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
                     build(Motif.HALO.file)
                 }
                 shown = play
+                settle = 12
                 fade = 0f
                 if (w > 0) clear()
                 sound.reset()
@@ -334,7 +304,7 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
             val bw = max(16f, s.box.width()); val bh = max(16f, s.box.height())
             if (scenes) {
                 // Telefon, který nestíhá, počítá menší obraz.
-                pace += (passed - pace) * 0.03f
+                if (settle > 0) settle-- else pace += (passed - pace) * 0.03f // zdržení při výměně scény není slabost telefonu
                 checked += dt
                 if (!play.idle) beat.frames = (1 / max(pace, 0.001f)).toInt()
                 var budget = budgets[play.motif] ?: if (play.idle) 160_000f else min(480_000f, (budgets.values.minOrNull() ?: 480_000f) * 1.4f) // slabší telefon nezačíná pokaždé znovu od nejostřejšího
@@ -471,10 +441,7 @@ class Stage(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener
         private const val ROWS = 128
         private val PACE = floatArrayOf(0.6f, 0.75f, 0.95f, 1.1f, 1.25f) // rychlost pohybu podle švihu skladby
         private val STIR = floatArrayOf(0.4f, 0.6f, 0.85f, 1f, 1.15f) // jak rázně obrazem hne nástup
-        private const val LIGHT = "// SVETLO"
         private val SAMPLERS = arrayOf("uAudio", "uPrev", "uDye", "uFlow")
         private val COLORS = arrayOf("uA", "uB", "uC", "uD")
-        private const val CORNERS = "#version 300 es\nvoid main() { vec2 v = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(v * 2. - 1., 0, 1); }"
-        private const val COPY = "#version 300 es\nprecision highp float; precision highp sampler2D;\nuniform sampler2D uScene; uniform vec2 uSize; out vec4 o; void main() { o = textureLod(uScene, gl_FragCoord.xy / uSize, 0.); }"
     }
 }

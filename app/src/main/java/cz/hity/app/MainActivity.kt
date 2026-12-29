@@ -8,6 +8,7 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -16,6 +17,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
@@ -42,6 +44,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        if (prefs.getBoolean(Stage.SCENES, true)) Shaders.prepare(this)
         val box = column(this).apply { setPadding(dp(24), dp(12), dp(24), dp(16)) }
         val more = column(this).apply { setPadding(dp(24), dp(8), dp(24), dp(32)) }
         box.addView(label("Hity", 48f, CREAM, true), wide(0))
@@ -252,6 +255,30 @@ class MainActivity : Activity() {
     private fun start(players: Int) {
         if (filter.pick(list).size < Table.needs(players)) { note.text = "Výběr obsahuje pro tento počet hráčů málo skladeb. Změna je možná v nastavení."; return }
         note.text = ""
+        load { begin(players) }
+    }
+
+    /** První kolo začne, až jsou vizualizace připravené, aby se během skladby nic nenačítalo. */
+    private fun load(then: () -> Unit) {
+        if (!prefs.getBoolean(Stage.SCENES, true)) return then()
+        Shaders.prepare(this)
+        if (Shaders.ready) return then()
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progressTintList = ColorStateList.valueOf(YELLOW) }
+        val box = column(this).apply { setPadding(dp(24), dp(16), dp(24), dp(24)); addView(label("Poprvé po instalaci nebo aktualizaci to trvá déle.", 15f, CREAM), wide(0)); addView(bar, wide(dp(16))) }
+        val dialog = AlertDialog.Builder(this).setTitle("Načítají se vizualizace").setView(box).setCancelable(false).show()
+        val limit = SystemClock.uptimeMillis() + 40_000
+        bar.post(object : Runnable {
+            override fun run() {
+                if (isDestroyed) return
+                bar.progress = (100 * Shaders.progress).toInt()
+                if (!Shaders.ready && SystemClock.uptimeMillis() < limit) { bar.postDelayed(this, 60); return }
+                dialog.dismiss()
+                if (!isFinishing) then()
+            }
+        })
+    }
+
+    private fun begin(players: Int) {
         game.close()
         val t = Table(players, game.deck(), bonus = prefs.getBoolean(BONUS, true))
         table = t
