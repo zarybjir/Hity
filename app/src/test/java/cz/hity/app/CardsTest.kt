@@ -42,7 +42,8 @@ class CardsTest {
         val csv = File("src/main/assets/skladby.csv").readText()
         val songs = Cards.parse(csv)
         val numbers = csv.trim().lines().drop(1).map { it.split(';')[7].toInt() }
-        assertEquals((1..songs.size).toSet(), numbers.toSet())
+        assertEquals(songs.size, numbers.toSet().size) // číslo vyřazené skladby zůstává volné
+        assertTrue(numbers.min() > 0)
         assertTrue(songs.isNotEmpty())
         assertEquals(songs.size, songs.map { it.youtube }.toSet().size)
         assertEquals(songs.size, songs.map { it.artist + it.title }.toSet().size)

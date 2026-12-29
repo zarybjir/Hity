@@ -2,7 +2,7 @@
 Hra na hádání roku českých a světových skladeb na telefonu, tabletu nebo s tištěnými kartičkami. Neoficiální projekt bez vazby na YouTube a Spotify.
 
 ## Tisk kartiček
-České skladby: `karticky/Hity-karticky.pdf` (350 kartiček, 30 listů). Světové: `karticky/Hity-karticky-svet.pdf` (660 kartiček, 55 listů). Tisk oboustranně, **otočit podél delší strany**, měřítko 100 %, papír 200 až 250 g. Rozřezat podle značek v okraji, kartička má přesně 65 × 65 mm. QR kód je bílý na černé, některé čtečky mimo aplikaci ho nemusí přečíst. Kdo už má vytištěné kartičky do čísla 510, dotiskne u českých list 26 a další, u světových list 18 a další (na listu 18 je šest starších).
+České skladby: `karticky/Hity-karticky.pdf` (349 kartiček, 30 listů). Světové: `karticky/Hity-karticky-svet.pdf` (660 kartiček, 55 listů). Tisk oboustranně, **otočit podél delší strany**, měřítko 100 %, papír 200 až 250 g. Rozřezat podle značek v okraji, kartička má přesně 65 × 65 mm. QR kód je bílý na černé, některé čtečky mimo aplikaci ho nemusí přečíst. Kdo už má vytištěné kartičky do čísla 510, dotiskne u českých list 26 a další, u světových list 18 a další (na listu 18 je šest starších).
 
 ## Aplikace
 V telefonu otevřít Releases, stáhnout `hity.apk` a nainstalovat. V aplikaci povolit zakrytí názvu.
