@@ -38,7 +38,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
     private class Tile(val song: Song, var x: Float, var y: Float) {
         var toX = x; var toY = y; var vx = 0f; var vy = 0f
         var scale = 1f; var toScale = 1f; var tilt = 0f
-        var artist: StaticLayout? = null; var title: StaticLayout? = null; var textFor = 0f
+        var artist: StaticLayout? = null; var title: StaticLayout? = null; var textFor = 0f; var textLook = Look.ORIGINAL
 
         fun step(dt: Float, stiff: Float) {
             vx += ((toX - x) * stiff - vx * 1.35f * kotlin.math.sqrt(stiff)) * dt
@@ -70,6 +70,14 @@ class BoardView(context: Context, private val table: Table, private val facing: 
     private var open = 0f // rozevření mezery 0 až 1 podle vzdálenosti
     private var flipAt = 0L
     private var frame = 0L
+    private var sleeves = Sleeves(context.look())
+    private val look get() = sleeves.look
+
+    fun changeLook(value: Look) {
+        sleeves = Sleeves(value)
+        invalidate()
+    }
+
     private var rings = 0f
     private val sparks = mutableListOf<Spark>()
 
@@ -356,6 +364,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         space.set(0f, if (facing) height - center + seats[1].tall else 0f, width.toFloat(), center - seats[0].tall)
         stage.space(space, width / 2f, middle, card / 2)
         val level = glow.draw(canvas, dt)
+        if (look != Look.ORIGINAL) sleeves.table(canvas, width, height, space, rings, level)
         probe?.draw(canvas, space, middle, card, dt)
         rings += dt * (12 + 70 * level)
         rim.draw(canvas, dt, level, !stage.drawing)
@@ -572,7 +581,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         // Cena je vidět jako místa na mince, která se zaplní podle toho, kolik jich hráč má.
         for (i in 0 until cost) {
             val z = binSize * 0.34f
-            Mark.coin(canvas, binX + (i - (cost - 1) / 2f) * z * 2.15f, binY + r + z * 0.35f, z, faint = coins[table.turn] <= i)
+            drawCoin(canvas, binX + (i - (cost - 1) / 2f) * z * 2.15f, binY + r + z * 0.35f, z, faint = coins[table.turn] <= i)
         }
     }
 
@@ -587,7 +596,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         for (i in coins[p] - 1 downTo 0) {
             // Občas se jedna mince leskne a pootočí.
             val spin = ((now / 1000f + i * 0.7f) % 6f).let { if (it < 0.7f) kotlin.math.cos(it / 0.7f * 2 * Math.PI.toFloat()) else 1f }
-            Mark.coin(canvas, coinX(i, coins[p]), coinY(s), coinSize(), spin)
+            drawCoin(canvas, coinX(i, coins[p]), coinY(s), coinSize(), spin)
         }
     }
 
@@ -624,11 +633,16 @@ class BoardView(context: Context, private val table: Table, private val facing: 
             // Obloukem, mince se přitom převrací.
             val bow = sin(k * Math.PI.toFloat()) * card * 0.5f
             val x = f.x + (f.toX - f.x) * k; val y = f.y + (f.toY - f.y) * k - bow
-            if (f.color == 0) Mark.coin(canvas, x, y, coinSize() * (1 + 0.7f * sin(k * Math.PI.toFloat())), kotlin.math.cos(f.t * 12)) else {
+            if (f.color == 0) drawCoin(canvas, x, y, coinSize() * (1 + 0.7f * sin(k * Math.PI.toFloat())), kotlin.math.cos(f.t * 12)) else {
                 fill.color = f.color; fill.alpha = 90; canvas.drawCircle(x, y, card * 0.1f, fill)
                 fill.color = Color.WHITE; canvas.drawCircle(x, y, card * 0.035f, fill)
             }
         }
+    }
+
+    private fun drawCoin(c: Canvas, x: Float, y: Float, r: Float, spin: Float = 1f, faint: Boolean = false) {
+        if (look == Look.ORIGINAL) Mark.coin(c, x, y, r, spin, faint = faint)
+        else sleeves.coin(c, x, y, r, spin, faint)
     }
 
     private fun gap(canvas: Canvas, s: Seat) {
@@ -636,6 +650,19 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         val y = rowY(s, gapRow)
         val r = s.size * 0.46f
         box.set(x - r * open, y - r, x + r * open, y + r)
+        if (look != Look.ORIGINAL) {
+            fill.color = look.panel
+            fill.alpha = (190 * open).toInt()
+            canvas.drawRoundRect(box, r * .12f, r * .12f, fill)
+            stroke.color = if (look == Look.VINYL) YELLOW else look.accent
+            stroke.alpha = (255 * open).toInt()
+            stroke.strokeWidth = r * .055f
+            canvas.drawRoundRect(box, r * .12f, r * .12f, stroke)
+            val d = r * .27f * open
+            canvas.drawLine(x - d, y, x + d, y, stroke)
+            canvas.drawLine(x, y - d, x, y + d, stroke)
+            return
+        }
         fill.color = glow.color; fill.alpha = (70 * open).toInt()
         canvas.drawRect(box, fill)
         stroke.color = Color.WHITE; stroke.alpha = (200 * open).toInt(); stroke.strokeWidth = s.size * 0.02f
@@ -652,6 +679,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
 
     /** Rub jako na tištěné kartičce, místo kódu otazník. Oblouky se otáčejí s hudbou. */
     private fun back(canvas: Canvas, size: Float) {
+        if (look != Look.ORIGINAL) return sleeves.sleeve(canvas, size, null, rings)
         square(size * 0.46f)
         fill.color = Color.BLACK
         canvas.drawRect(box, fill)
@@ -672,22 +700,25 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         val r = size * 0.46f
         fill.color = 0x66000000
         canvas.drawRect(-r + size * 0.02f, -r + size * 0.03f, r + size * 0.02f, r + size * 0.03f, fill)
-        square(r)
-        fill.color = COLORS.getValue(Decade.of(t.song.year))
-        canvas.drawRect(box, fill)
-        canvas.save()
-        canvas.scale(size, size)
-        fill.color = Color.BLACK
-        fill.shader = gloss
-        canvas.drawRect(-0.46f, -0.46f, 0.46f, 0.46f, fill)
-        fill.shader = null
-        canvas.restore()
-        if (t.textFor != size) {
+        if (look == Look.ORIGINAL) {
+            square(r)
+            fill.color = COLORS.getValue(Decade.of(t.song.year))
+            canvas.drawRect(box, fill)
+            canvas.save()
+            canvas.scale(size, size)
+            fill.color = Color.BLACK
+            fill.shader = gloss
+            canvas.drawRect(-0.46f, -0.46f, 0.46f, 0.46f, fill)
+            fill.shader = null
+            canvas.restore()
+        } else sleeves.sleeve(canvas, size, t.song.year, rings)
+        if (t.textFor != size || t.textLook != look) {
+            t.textLook = look
             t.artist = lines(t.song.artist, size, Typeface.DEFAULT_BOLD)
             t.title = lines(t.song.title, size, Typeface.DEFAULT)
             t.textFor = size
         }
-        text.apply { color = INK; textSize = size * 0.27f; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
+        text.apply { color = if (look == Look.ORIGINAL) INK else look.ink; textSize = size * (if (look == Look.VINYL) .23f else .27f); typeface = sleeves.font; textAlign = Paint.Align.CENTER }
         canvas.drawText(t.song.year.toString(), 0f, size * 0.095f, text)
         put(canvas, t.artist!!, -size * 0.28f)
         put(canvas, t.title!!, size * 0.28f)
@@ -696,8 +727,8 @@ class BoardView(context: Context, private val table: Table, private val facing: 
 
     /** Nejvýš dva řádky, dlouhý text se zkrátí. */
     private fun lines(value: String, size: Float, face: Typeface): StaticLayout {
-        val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; textSize = size * 0.11f; typeface = face }
-        return StaticLayout.Builder.obtain(value, 0, value.length, p, (size * 0.84f).toInt()).setAlignment(Layout.Alignment.ALIGN_CENTER)
+        val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = if (look == Look.ORIGINAL) INK else look.ink; textSize = size * 0.11f; typeface = face }
+        return StaticLayout.Builder.obtain(value, 0, value.length, p, (size * (if (look == Look.NEON) .68f else .84f)).toInt()).setAlignment(Layout.Alignment.ALIGN_CENTER)
             .setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false).build()
     }
 

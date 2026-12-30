@@ -26,6 +26,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 class MainActivity : Activity() {
     private enum class Page { HOME, SETTINGS, HELP }
 
+    private var shownLook = Look.ORIGINAL
     private var page = Page.HOME
     private var after: (() -> Unit)? = null // čeká se na odpověď o oprávnění
     private var message = "" // zůstane i po přechodu na jinou stránku
@@ -77,6 +78,12 @@ class MainActivity : Activity() {
     private fun open(next: Page) {
         val moved = next != page
         page = next
+        shownLook = look()
+        frame.setBackgroundColor(when {
+            shownLook == Look.ORIGINAL -> 0
+            next == Page.HOME -> shownLook.paper
+            else -> shownLook.panel
+        })
         count = null; clear = null; lights = null; permit = null
         note = label("", 16f, CREAM, true).apply { gravity = Gravity.CENTER }
         frame.removeAllViews()
@@ -93,17 +100,19 @@ class MainActivity : Activity() {
 
     private fun home(): View {
         val side = landscape
+        val themed = shownLook != Look.ORIGINAL
         val box = column(this).apply { gravity = Gravity.CENTER; setPadding(dp(16), dp(8), dp(16), dp(8)) }
-        val name = column(this).apply {
+        val name = if (themed) SleeveLogo(this, shownLook) else column(this).apply {
             for ((text, size, color) in listOf(Triple("Hity", if (side) 44f else 60f, CREAM), Triple("Hádání roku skladeb", 17f, SOFT_CREAM)))
                 addView(label(text, size, color, size > 20).apply { if (!side) gravity = Gravity.CENTER }, wide(0))
         }
-        val modes = LinearLayout(this).apply { orientation = if (side) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
+        val modes = LinearLayout(this).apply { orientation = if (side && !themed) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
         listOf(
-            mode(Pic.Kind.DEVICE, "Hrát na zařízení", "Pro 1 až ${Table.MAX_PLAYERS} hráčů u jednoho telefonu nebo tabletu", side) { offerSound(::choosePlayers) },
-            mode(Pic.Kind.CARDS, "Hrát s kartami", "S vytištěnými kartičkami, skladbu pustí QR kód", side) { offerSound { load(::scan) } },
+            mode(Pic.Kind.DEVICE, "Hrát na zařízení", "Pro 1 až ${Table.MAX_PLAYERS} hráčů u jednoho telefonu nebo tabletu", side && !themed) { offerSound(::choosePlayers) },
+            mode(Pic.Kind.CARDS, "Hrát s kartami", "S vytištěnými kartičkami, skladbu pustí QR kód", side && !themed) { offerSound { load { beginLook(); scan() } } },
         ).forEachIndexed { i, v ->
-            modes.addView(v, if (side) LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { if (i > 0) marginStart = dp(16) } else wide(if (i > 0) dp(16) else 0))
+            if (themed) v.styleMode(shownLook, i)
+            modes.addView(v, if (side && !themed) LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { if (i > 0) marginStart = dp(16) } else wide(if (i > 0) dp(16) else 0))
         }
         val options = small(Pic.Kind.SETTINGS, "Nastavení") { message = ""; open(Page.SETTINGS) }
         val guide = small(Pic.Kind.HELP, "Nápověda") { message = ""; open(Page.HELP) }
@@ -116,7 +125,19 @@ class MainActivity : Activity() {
         val room = resources.displayMetrics.widthPixels - most
         val corner = !side || room / 2 >= dp(76)
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        if (side) {
+        if (themed) {
+            val hero = LinearLayout(this).apply {
+                orientation = if (side) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+            }
+            val logoHeight = dp(if (side) 188 else 148)
+            hero.addView(name, if (side) share(0).apply { height = logoHeight } else LinearLayout.LayoutParams(-1, logoHeight))
+            hero.addView(modes, if (side) share(dp(16)).apply { weight = 1.25f } else wide(dp(12)))
+            row.addView(options, share(0)); row.addView(guide, share(dp(10)))
+            if (!corner) row.addView(close, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(10) })
+            box.addView(hero, wide(0)); box.addView(row, wide(dp(14)))
+            note?.setTextColor(shownLook.ink)
+        } else if (side) {
             fun own() = LinearLayout.LayoutParams(dp(168), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12) }
             row.addView(name, share(0)); row.addView(options, own()); row.addView(guide, own())
             if (!corner) row.addView(close, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(12) })
@@ -126,6 +147,7 @@ class MainActivity : Activity() {
             box.addView(name, wide(0)); box.addView(modes, wide(dp(32))); box.addView(row, wide(dp(20)))
         }
         count = label("", 15f, SOFT_CREAM).apply { gravity = Gravity.CENTER }
+        if (themed) count?.setTextColor(shownLook.ink)
         box.addView(count, wide(dp(14)))
         box.addView(note, wide(dp(10)))
         permit = panel(Pic.Kind.APP, "Zakrytí názvu skladby") {
@@ -183,7 +205,9 @@ class MainActivity : Activity() {
             clear = button("Zrušit výběr", 0, CREAM) { prefs.edit().remove(FILTER).apply(); message = ""; open(page) }.apply { textSize = 15f; minHeight = dp(48) }
             addView(LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(48); addView(count, share(0)); addView(clear) }, wide(dp(14)))
         }),
-        listOf(panel(Pic.Kind.PLAY, "Hra") {
+        listOf(panel(Pic.Kind.SETTINGS, "Vzhled") {
+            addView(lookPicker { open(page) }, wide(dp(4)))
+        }, panel(Pic.Kind.PLAY, "Hra") {
             addView(label("Přehrávaná část", 17f, CREAM, true), wide(dp(10)))
             addView(segment(listOf("Celá skladba", "Úsek ${Player.SECONDS} s"), if (Player.part(context)) 1 else 0) { Player.part(context, it == 1) }, wide(dp(8)))
             addView(label("Úsek obvykle obsahuje refrén.", 14f, SOFT_CREAM), wide(dp(6)))
@@ -279,6 +303,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (look() != shownLook) open(page)
         showPermit()
         content.visibility = if (Cover.visible) View.INVISIBLE else View.VISIBLE // pod stolem se nic nekreslí
         if (after == null) uncover()
@@ -387,6 +412,7 @@ class MainActivity : Activity() {
     }
 
     private fun begin(players: Int) {
+        beginLook()
         val t = Table(players, game.deck(), bonus = prefs.getBoolean(BONUS, true))
         table = t
         repeat(players) { game.mark(t.first(it)) }

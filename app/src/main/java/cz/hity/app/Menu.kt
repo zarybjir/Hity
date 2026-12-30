@@ -153,3 +153,26 @@ fun Context.segment(names: List<String>, on: Int, pick: (Int) -> Unit) = RadioGr
     check(on + 1)
     setOnCheckedChangeListener { _, id -> pick(id - 1) }
 }
+
+/** Stejné akce a popisy pro čtečku jako v původním menu. */
+fun LinearLayout.styleMode(look: Look, index: Int) {
+    val edge = if (index == 0) look.second else look.accent
+    val radius = if (look == Look.MINIMAL) 24 else 14
+    val dark = look == Look.MINIMAL && index == 0
+    val front = if (dark) look.paper else look.ink
+    minimumHeight = context.dp(88)
+    setPadding(context.dp(14), context.dp(10), context.dp(14), context.dp(10))
+    background = context.press(GradientDrawable().apply {
+        setColor(if (dark) look.ink else if (look == Look.MINIMAL) look.accent else look.paper)
+        cornerRadius = context.dp(radius).toFloat()
+        setStroke(context.dp(3), edge)
+    }, radius)
+    val icon = getChildAt(0) as ImageView
+    icon.layoutParams = LinearLayout.LayoutParams(context.dp(40), context.dp(40))
+    icon.setImageDrawable(Pic(if (index == 0) Pic.Kind.DEVICE else Pic.Kind.CARDS, if (look == Look.NEON) edge else front))
+    val words = getChildAt(1) as LinearLayout
+    val title = words.getChildAt(0) as android.widget.TextView
+    title.typeface = look.font()
+    title.setTextColor(front)
+    (words.getChildAt(1) as android.widget.TextView).apply { setTextColor(front); textSize = 14f }
+}

@@ -23,6 +23,7 @@ import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.ScrollView
 
 /** Neprůhledné okno přes přehrávač, aby nebyl vidět název skladby. Drží kontext aplikace, ne aktivity. */
 @SuppressLint("StaticFieldLeak")
@@ -47,12 +48,13 @@ object Cover {
 
     private fun show(ctx: Context, song: Song, replay: () -> Unit) {
         hide(ctx)
-        val sign = ctx.label("?", 120f, YELLOW, true).apply { gravity = Gravity.CENTER }
+        val look = ctx.look()
+        val sign = ctx.label("?", 120f, if (look == Look.VINYL) look.paper else look.accent, true).apply { gravity = Gravity.CENTER }
         val text = ctx.label(QUESTION, 24f, CREAM, true).apply { gravity = Gravity.CENTER; minLines = 2 }
         val state = ctx.label("", 16f, CREAM).apply { gravity = Gravity.CENTER; minLines = 3 }
         note = state
         val info = column(ctx).apply { addView(sign, wide(0)); addView(text, wide(0)); addView(state, wide(ctx.dp(8)))
-            background = ctx.glass(0xD0070812.toInt()); setPadding(ctx.dp(12), ctx.dp(8), ctx.dp(12), ctx.dp(8)) }
+            background = ctx.glass(if (look == Look.ORIGINAL) 0xD0070812.toInt() else look.panel); setPadding(ctx.dp(12), ctx.dp(8), ctx.dp(12), ctx.dp(8)) }
         val controls = column(ctx)
         controls.addView(ctx.button("Pauza / pokračovat", YELLOW, INK) { Player.toggle(ctx) }, wide(0))
         controls.addView(ctx.button("Pustit znovu", 0, CREAM, replay), wide(ctx.dp(12)))
@@ -74,6 +76,10 @@ object Cover {
         }
         val root = FrameLayout(ctx).apply { isClickable = true } // dotyk mimo tlačítka nesmí propadnout do přehrávače
         root.addView(Glass(ctx) { song }, FULL, FULL)
+        if (look != Look.ORIGINAL) {
+            sign.typeface = look.font()
+            root.addView(View(ctx).apply { setBackgroundColor(look.paper); alpha = .42f }, FULL, FULL)
+        }
         root.addView(box, FULL, FULL)
         onResize(root, ::place)
         attach(ctx, root, ActivityInfo.SCREEN_ORIENTATION_FULL_USER)
@@ -107,13 +113,24 @@ object Cover {
         val guesses = mutableListOf<Pair<Table.Guess, CheckBox>>()
         fun play() = Player.play(ctx, table.song)
         fun end() { onEnd(); back(ctx, false) }
+        var theme = ctx.look()
         fun fill() {
             button.visibility = if (table.phase == Table.Phase.PLACING) View.INVISIBLE else View.VISIBLE
             guesses.forEach { (g, chip) -> chip.isChecked = table.guessed(g); chip.visibility = if (table.phase == Table.Phase.SHOWN) View.VISIBLE else View.GONE }
             // Další tah je jen barva a značka toho, kdo je na řadě, se šipkami. Text zůstává na konci hry.
             val over = table.phase == Table.Phase.OVER
             button.text = if (over) "Ukončit hru" else ""
-            button.background = if (over) plain else Mark.Next(if (table.players == 1) null else table.following)
+            button.background = when {
+                !over -> Mark.Next(if (table.players == 1) null else table.following)
+                theme == Look.ORIGINAL -> plain
+                else -> GradientDrawable().apply {
+                    setColor(theme.paper)
+                    cornerRadius = ctx.dp(16).toFloat()
+                    setStroke(ctx.dp(3), theme.accent)
+                }
+            }
+            button.setTextColor(if (theme == Look.ORIGINAL) INK else theme.ink)
+            button.typeface = theme.font()
             button.contentDescription = if (over) "Ukončit hru, " + (if (table.winners.size > 1) "remíza: " else "vyhrává ") + table.winners.joinToString { Mark.NAMES[it] } else if (table.players == 1) "Další skladba" else "Začít tah, na řadě je ${Mark.NAMES[table.following]}"
             if (over && table.players > 1) button.setCompoundDrawables(null, Mark.Badge(table.winners, true, ctx.dp(if (table.winners.size > 3) 16 else 22)), null, null)
             // Tlačítko je natočené k tomu, kdo je na řadě. Ten také uznává žetony soupeři.
@@ -152,7 +169,8 @@ object Cover {
         }
         lateinit var menu: FrameLayout
         val names = mutableListOf<() -> Unit>()
-        fun resume() { menu.visibility = View.GONE; Player.resume(ctx) }
+        lateinit var resetMenu: () -> Unit
+        fun resume() { resetMenu(); menu.visibility = View.GONE; Player.resume(ctx) }
         val start = ctx.round(false, "Pustit znovu") { board.probe?.quiet(); play() }
         val pause = ctx.round(true, "Pauza a nabídka") {
             names.forEach { it() } // stav zvuku je potřeba zjistit ještě před pauzou
@@ -166,6 +184,28 @@ object Cover {
             visibility = View.GONE
             setOnClickListener { resume() }
             val list = column(ctx).apply { setPadding(ctx.dp(16), ctx.dp(12), ctx.dp(16), ctx.dp(12)); background = ctx.glass(0xF01B1F3B.toInt()); isClickable = true }
+            val scroll = ScrollView(ctx)
+            fun showPanel(panel: View) {
+                scroll.removeAllViews()
+                scroll.addView(panel)
+                scroll.scrollTo(0, 0)
+            }
+            resetMenu = { if (list.parent != scroll) showPanel(list) }
+            val chooseLook = ctx.button("Vzhled", 0, CREAM) {
+                val picker = column(ctx).apply {
+                    setPadding(ctx.dp(12), ctx.dp(12), ctx.dp(12), ctx.dp(12))
+                    isClickable = true
+                    background = ctx.glass(theme.panel)
+                    addView(ctx.button("Zpět", 0, CREAM) { resetMenu() }, wide(0))
+                    addView(ctx.lookPicker {
+                        theme = ctx.look()
+                        board.changeLook(theme)
+                        fill()
+                        resetMenu()
+                    }, wide(0))
+                }
+                showPanel(picker)
+            }
             val top = LinearLayout(ctx).apply { isBaselineAligned = false }
             top.addView(ctx.button("Pokračovat", YELLOW, INK) { resume() }, share(0).apply { height = ctx.dp(60) })
             if (table.bonus) {
@@ -196,12 +236,13 @@ object Cover {
             }
             val probe = switch({ if (board.probe != null) "Ukončit zkoušku zvuku" else "Zkouška zvuku" }) { board.probe(board.probe == null); pill.visibility = View.GONE; resume() }
             val tune = ctx.button("Testovací skladba", 0, CREAM) { menu.visibility = View.GONE; pill.visibility = View.GONE; board.tune() }
-            listOf(scenes, lights, turn, part, probe, tune, ctx.button("Zobrazit přehrávač", 0, CREAM) { Player.front(ctx); hide(ctx) }, ctx.button("Ukončit hru", 0, CREAM) { end() }).chunked(2).forEach { part ->
+            listOf(chooseLook, scenes, lights, turn, part, probe, tune, ctx.button("Zobrazit přehrávač", 0, CREAM) { Player.front(ctx); hide(ctx) }, ctx.button("Ukončit hru", 0, CREAM) { end() }).chunked(2).forEach { part ->
                 val row = LinearLayout(ctx).apply { isBaselineAligned = false }
                 part.forEachIndexed { i, b -> b.textSize = 15f; b.minHeight = 0; b.setPadding(ctx.dp(8), 0, ctx.dp(8), 0); row.addView(b, share(if (i == 0) 0 else ctx.dp(12)).apply { height = ctx.dp(52) }) }
                 list.addView(row, wide(ctx.dp(8)))
             }
-            addView(list, FrameLayout.LayoutParams(ctx.dp(350), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+            resetMenu()
+            addView(scroll, FrameLayout.LayoutParams(ctx.dp(350), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         }
 
         fun place(w: Int, h: Int) {
