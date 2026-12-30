@@ -68,6 +68,8 @@ class BoardView(context: Context, private val table: Table, private val facing: 
     private var gapRow = -1
     private var gapAt = 0
     private var open = 0f // rozevření mezery 0 až 1 podle vzdálenosti
+    private var victoryPending = false
+    private val feedback = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
     private var flipAt = 0L
     private var frame = 0L
     private var sleeves: SkinArt = SkinArt(context.skin())
@@ -177,6 +179,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
             stage.song(table.song)
         } else if (jump) stage.song(table.song)
         flipAt = 0
+        victoryPending = false
         if (jump) seats.forEach { s -> s.rows.flatten().forEach { it.x = it.toX; it.y = it.toY; it.vx = 0f; it.vy = 0f } }
         invalidate()
     }
@@ -237,6 +240,11 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         gapRow = if (next > 0) row else -1
         gapAt = at
         open = next
+        if (row >= 0 && open > .5f) {
+            val center = width / 2f + (at - s.rows[row].size / 2f) * s.size
+            t.toX = snapToGap(t.toX, center, open)
+            t.toY = snapToGap(t.toY, rowY(s, row), open)
+        }
         t.toScale = 1 + (s.size / card - 1) * next
         aim(s)
     }
@@ -339,7 +347,8 @@ class BoardView(context: Context, private val table: Table, private val facing: 
             val o = seat.index == 1
             for (k in 0 until 5) flights += Flight(if (o) width - t.toX else t.toX, if (o) height - t.toY else t.toY, to[0], to[1], Mark.color(table.turn), 0.35f + k * 0.05f) {}
         }
-        if (table.correct) burst(t, if (table.phase == Table.Phase.OVER) 160 else 36)
+        if (table.correct) burst(t, 36)
+        victoryPending = table.phase == Table.Phase.OVER
         onPlaced()
     }
 
@@ -353,8 +362,48 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         }
     }
 
+    /** Druhá vlna po otočení karty patří vítězům, i při dohrání balíčku. */
+    private fun celebrate() {
+        val colors = table.winners.map { Mark.color(it) } + listOf(skin.accent, skin.second, CREAM)
+        repeat(144) { i ->
+            val left = i % 2 == 0
+            sparks += Spark(if (left) 0f else width.toFloat(), height * .74f,
+                (if (left) 1f else -1f) * width * (.08f + .46f * Random.nextFloat()),
+                -height * (.48f + .68f * Random.nextFloat()), colors.random())
+        }
+    }
+
+    /** Potvrzení mimo text na líci. Kroužek se rozběhne při odhalení roku. */
+    private fun confirm(c: Canvas, size: Float, elapsed: Long) {
+        if (elapsed !in 0L..1050L) return
+        val k = elapsed / 1050f
+        val p = feedback
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = size * .028f
+        p.color = GOOD
+        p.alpha = ((1f - k) * 210).toInt()
+        c.drawCircle(0f, 0f, size * (.48f + .35f * k), p)
+        c.save()
+        c.translate(size * .41f, -size * .41f)
+        val grow = min(1f, elapsed / 160f)
+        c.scale(grow, grow)
+        p.style = Paint.Style.FILL
+        p.color = GOOD
+        p.alpha = (255f * min(1f, (1f - k) * 5)).toInt()
+        c.drawCircle(0f, 0f, size * .13f, p)
+        p.color = Color.argb(p.alpha, 255, 255, 255)
+        p.strokeWidth = size * .026f
+        c.drawLine(-size * .06f, 0f, -size * .015f, size * .045f, p)
+        c.drawLine(-size * .015f, size * .045f, size * .065f, -size * .045f, p)
+        c.restore()
+    }
+
     override fun onDraw(canvas: Canvas) {
         val now = SystemClock.uptimeMillis()
+        if (victoryPending && now - flipAt >= 500L) {
+            victoryPending = false
+            celebrate()
+        }
         val dt = ((now - frame) / 1000f).coerceIn(0f, 0.05f)
         frame = now
         // Krátké kroky, aby pružina zůstala stabilní i při pomalém vykreslování.
@@ -407,6 +456,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
                         square(s.size * 0.46f)
                         stroke.color = c; stroke.strokeWidth = s.size * 0.05f
                         canvas.drawRect(box, stroke)
+                        if (table.correct) confirm(canvas, s.size, now - flipAt - 240L)
                     }
                 }
                 canvas.restore()
@@ -428,6 +478,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
             canvas.translate(width / 2f, (zoneTop + zoneBottom) / 2); canvas.scale(pop * z / seat.size, pop * z / seat.size)
             halo(canvas, seat.size, if (table.correct) GOOD else BAD, 0.8f)
             face(canvas, t, seat.size)
+            if (table.correct) confirm(canvas, seat.size, now - flipAt - 240L)
             canvas.restore()
         }
         fly(canvas, dt)
@@ -651,23 +702,17 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         val y = rowY(s, gapRow)
         val r = s.size * 0.46f
         box.set(x - r * open, y - r, x + r * open, y + r)
-        if (skin != GameSkin.ORIGINAL) {
-            fill.color = skin.panel
-            fill.alpha = (190 * open).toInt()
-            canvas.drawRoundRect(box, r * .12f, r * .12f, fill)
-            stroke.color = if (skin == GameSkin.VINYL) YELLOW else skin.accent
-            stroke.alpha = (255 * open).toInt()
-            stroke.strokeWidth = r * .055f
-            canvas.drawRoundRect(box, r * .12f, r * .12f, stroke)
-            val d = r * .27f * open
-            canvas.drawLine(x - d, y, x + d, y, stroke)
-            canvas.drawLine(x, y - d, x, y + d, stroke)
-            return
-        }
-        fill.color = glow.color; fill.alpha = (70 * open).toInt()
-        canvas.drawRect(box, fill)
-        stroke.color = Color.WHITE; stroke.alpha = (200 * open).toInt(); stroke.strokeWidth = s.size * 0.02f
-        canvas.drawRect(box, stroke)
+        val original = skin == GameSkin.ORIGINAL
+        fill.color = if (original) glow.color else skin.panel
+        fill.alpha = ((if (original) 105 else 190) * open).toInt()
+        canvas.drawRoundRect(box, r * .12f, r * .12f, fill)
+        stroke.color = if (skin == GameSkin.VINYL) YELLOW else skin.accent
+        stroke.alpha = (255 * open).toInt()
+        stroke.strokeWidth = r * .055f
+        canvas.drawRoundRect(box, r * .12f, r * .12f, stroke)
+        val d = r * .27f * open
+        canvas.drawLine(x - d, y, x + d, y, stroke)
+        canvas.drawLine(x, y - d, x, y + d, stroke)
     }
 
     /** Záře kolem kartičky. */
