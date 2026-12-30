@@ -48,13 +48,13 @@ object Cover {
 
     private fun show(ctx: Context, song: Song, replay: () -> Unit) {
         hide(ctx)
-        val look = ctx.look()
-        val sign = ctx.label("?", 120f, if (look == Look.VINYL) look.paper else look.accent, true).apply { gravity = Gravity.CENTER }
+        val skin = ctx.skin()
+        val sign = ctx.label("?", 120f, if (skin == GameSkin.VINYL) skin.paper else skin.accent, true).apply { gravity = Gravity.CENTER }
         val text = ctx.label(QUESTION, 24f, CREAM, true).apply { gravity = Gravity.CENTER; minLines = 2 }
         val state = ctx.label("", 16f, CREAM).apply { gravity = Gravity.CENTER; minLines = 3 }
         note = state
         val info = column(ctx).apply { addView(sign, wide(0)); addView(text, wide(0)); addView(state, wide(ctx.dp(8)))
-            background = ctx.glass(if (look == Look.ORIGINAL) 0xD0070812.toInt() else look.panel); setPadding(ctx.dp(12), ctx.dp(8), ctx.dp(12), ctx.dp(8)) }
+            background = ctx.glass(if (skin == GameSkin.ORIGINAL) 0xD0070812.toInt() else skin.panel); setPadding(ctx.dp(12), ctx.dp(8), ctx.dp(12), ctx.dp(8)) }
         val controls = column(ctx)
         controls.addView(ctx.button("Pauza / pokračovat", YELLOW, INK) { Player.toggle(ctx) }, wide(0))
         controls.addView(ctx.button("Pustit znovu", 0, CREAM, replay), wide(ctx.dp(12)))
@@ -76,9 +76,9 @@ object Cover {
         }
         val root = FrameLayout(ctx).apply { isClickable = true } // dotyk mimo tlačítka nesmí propadnout do přehrávače
         root.addView(Glass(ctx) { song }, FULL, FULL)
-        if (look != Look.ORIGINAL) {
-            sign.typeface = look.font()
-            root.addView(View(ctx).apply { setBackgroundColor(look.paper); alpha = .42f }, FULL, FULL)
+        if (skin != GameSkin.ORIGINAL) {
+            sign.typeface = skin.font()
+            root.addView(View(ctx).apply { setBackgroundColor(skin.paper); alpha = .42f }, FULL, FULL)
         }
         root.addView(box, FULL, FULL)
         onResize(root, ::place)
@@ -113,7 +113,7 @@ object Cover {
         val guesses = mutableListOf<Pair<Table.Guess, CheckBox>>()
         fun play() = Player.play(ctx, table.song)
         fun end() { onEnd(); back(ctx, false) }
-        var theme = ctx.look()
+        var theme = ctx.skin()
         fun fill() {
             button.visibility = if (table.phase == Table.Phase.PLACING) View.INVISIBLE else View.VISIBLE
             guesses.forEach { (g, chip) -> chip.isChecked = table.guessed(g); chip.visibility = if (table.phase == Table.Phase.SHOWN) View.VISIBLE else View.GONE }
@@ -122,14 +122,14 @@ object Cover {
             button.text = if (over) "Ukončit hru" else ""
             button.background = when {
                 !over -> Mark.Next(if (table.players == 1) null else table.following)
-                theme == Look.ORIGINAL -> plain
+                theme == GameSkin.ORIGINAL -> plain
                 else -> GradientDrawable().apply {
                     setColor(theme.paper)
                     cornerRadius = ctx.dp(16).toFloat()
                     setStroke(ctx.dp(3), theme.accent)
                 }
             }
-            button.setTextColor(if (theme == Look.ORIGINAL) INK else theme.ink)
+            button.setTextColor(if (theme == GameSkin.ORIGINAL) INK else theme.ink)
             button.typeface = theme.font()
             button.contentDescription = if (over) "Ukončit hru, " + (if (table.winners.size > 1) "remíza: " else "vyhrává ") + table.winners.joinToString { Mark.NAMES[it] } else if (table.players == 1) "Další skladba" else "Začít tah, na řadě je ${Mark.NAMES[table.following]}"
             if (over && table.players > 1) button.setCompoundDrawables(null, Mark.Badge(table.winners, true, ctx.dp(if (table.winners.size > 3) 16 else 22)), null, null)
@@ -183,7 +183,7 @@ object Cover {
             setBackgroundColor(0xB0070812.toInt())
             visibility = View.GONE
             setOnClickListener { resume() }
-            val list = column(ctx).apply { setPadding(ctx.dp(16), ctx.dp(12), ctx.dp(16), ctx.dp(12)); background = ctx.glass(0xF01B1F3B.toInt()); isClickable = true }
+            val list = column(ctx).apply { setPadding(ctx.dp(16), ctx.dp(12), ctx.dp(16), ctx.dp(12)); background = ctx.glass(if (theme == GameSkin.ORIGINAL) 0xF01B1F3B.toInt() else theme.panel); isClickable = true }
             val scroll = ScrollView(ctx)
             fun showPanel(panel: View) {
                 scroll.removeAllViews()
@@ -198,7 +198,8 @@ object Cover {
                     background = ctx.glass(theme.panel)
                     addView(ctx.button("Zpět", 0, CREAM) { resetMenu() }, wide(0))
                     addView(ctx.lookPicker {
-                        theme = ctx.look()
+                        theme = ctx.skin()
+                        list.background = ctx.glass(if (theme == GameSkin.ORIGINAL) 0xF01B1F3B.toInt() else theme.panel)
                         board.changeLook(theme)
                         fill()
                         resetMenu()

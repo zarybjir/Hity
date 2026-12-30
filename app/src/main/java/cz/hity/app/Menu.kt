@@ -37,7 +37,7 @@ class Pic(private val kind: Kind, private val color: Int) : Drawable() {
             Kind.DEVICE -> { box(1.5f, 4.5f, 22.5f, 19.5f, 3f); for (x in listOf(5f, 13.5f)) box(x, 9f, x + 5.5f, 15f, 1f, full); lines(12f, 8f, 12f, 16f) }
             Kind.CARDS -> {
                 c.save(); c.rotate(-10f, 8f, 13f); box(2.5f, 5f, 13.5f, 16f, 1.6f); c.restore()
-                full.color = INK; box(9.5f, 8.5f, 21.5f, 20.5f, 1.6f, full); full.color = color
+                full.color = if (color == INK || color == GameSkin.VINYL.ink || color == GameSkin.MINIMAL.ink) CREAM else INK; box(9.5f, 8.5f, 21.5f, 20.5f, 1.6f, full); full.color = color
                 box(9.5f, 8.5f, 21.5f, 20.5f, 1.6f)
                 for ((x, y) in listOf(12f to 11f, 16.4f to 11f, 12f to 15.4f)) box(x, y, x + 2.6f, y + 2.6f, 0.4f, full)
                 box(17.2f, 16.2f, 18.6f, 17.6f, 0.2f, full)
@@ -65,19 +65,41 @@ fun Context.pic(kind: Pic.Kind, color: Int = YELLOW) = ImageView(this).apply { s
 
 private fun Context.press(back: Drawable, radius: Int) = RippleDrawable(ColorStateList.valueOf(0x44F6C445), back, GradientDrawable().apply { setColor(-1); cornerRadius = dp(radius).toFloat() })
 
-/** Velká volba na úvodní obrazovce. Všechny režimy vypadají stejně. [tall]: značka je nad textem. */
-fun Context.mode(kind: Pic.Kind, title: String, text: String, tall: Boolean, onClick: () -> Unit) = LinearLayout(this).apply {
+/** Velká volba na úvodní obrazovce. [tall]: značka je nad textem. */
+fun Context.mode(kind: Pic.Kind, title: String, text: String, tall: Boolean, skin: GameSkin, onClick: () -> Unit) = LinearLayout(this).apply {
     orientation = if (tall) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
     gravity = if (tall) Gravity.CENTER else Gravity.CENTER_VERTICAL
     val large = resources.configuration.smallestScreenWidthDp >= 600
-    minimumHeight = dp(if (large) 230 else if (tall) 168 else 124)
-    setPadding(dp(18), dp(14), dp(18), dp(14))
-    background = press(glass(0xD0202A52.toInt(), 22).apply { setStroke(dp(2), YELLOW) }, 22)
-    val size = dp(if (large) 84 else if (tall) 52 else 60)
-    addView(pic(kind), LinearLayout.LayoutParams(size, size))
+    val original = skin == GameSkin.ORIGINAL
+    val first = kind == Pic.Kind.DEVICE
+    val edge = if (first) skin.second else skin.accent
+    val dark = skin == GameSkin.MINIMAL && first
+    val front = if (dark) skin.paper else skin.ink
+    if (original) {
+        minimumHeight = dp(if (large) 230 else if (tall) 168 else 124)
+        setPadding(dp(18), dp(14), dp(18), dp(14))
+        background = press(glass(0xD0202A52.toInt(), 22).apply { setStroke(dp(2), YELLOW) }, 22)
+    } else {
+        val radius = if (skin == GameSkin.MINIMAL) 24 else 14
+        minimumHeight = dp(88)
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        background = press(GradientDrawable().apply {
+            setColor(if (dark) skin.ink else if (skin == GameSkin.MINIMAL) skin.accent else skin.paper)
+            cornerRadius = dp(radius).toFloat()
+            setStroke(dp(3), edge)
+        }, radius)
+    }
+    val size = dp(if (!original) 40 else if (large) 84 else if (tall) 52 else 60)
+    val iconColor = if (original) YELLOW else if (skin == GameSkin.NEON) edge else front
+    addView(pic(kind, iconColor), LinearLayout.LayoutParams(size, size))
     val words = column(context).apply {
-        addView(label(title, if (large) 30f else 23f, CREAM, true).apply { if (tall) gravity = Gravity.CENTER }, wide(0))
-        addView(label(text, if (large) 18f else 15f, SOFT_CREAM).apply { if (tall) gravity = Gravity.CENTER }, wide(dp(2)))
+        addView(label(title, if (large) 30f else 23f, front, true).apply {
+            if (tall) gravity = Gravity.CENTER
+            typeface = skin.font()
+        }, wide(0))
+        addView(label(text, if (large) 18f else 15f, if (original) SOFT_CREAM else front).apply {
+            if (tall) gravity = Gravity.CENTER
+        }, wide(dp(2)))
     }
     addView(words, if (tall) wide(dp(10)) else share(dp(18)))
     tap("$title. $text", onClick)
@@ -152,27 +174,4 @@ fun Context.segment(names: List<String>, on: Int, pick: (Int) -> Unit) = RadioGr
     }
     check(on + 1)
     setOnCheckedChangeListener { _, id -> pick(id - 1) }
-}
-
-/** Stejné akce a popisy pro čtečku jako v původním menu. */
-fun LinearLayout.styleMode(look: Look, index: Int) {
-    val edge = if (index == 0) look.second else look.accent
-    val radius = if (look == Look.MINIMAL) 24 else 14
-    val dark = look == Look.MINIMAL && index == 0
-    val front = if (dark) look.paper else look.ink
-    minimumHeight = context.dp(88)
-    setPadding(context.dp(14), context.dp(10), context.dp(14), context.dp(10))
-    background = context.press(GradientDrawable().apply {
-        setColor(if (dark) look.ink else if (look == Look.MINIMAL) look.accent else look.paper)
-        cornerRadius = context.dp(radius).toFloat()
-        setStroke(context.dp(3), edge)
-    }, radius)
-    val icon = getChildAt(0) as ImageView
-    icon.layoutParams = LinearLayout.LayoutParams(context.dp(40), context.dp(40))
-    icon.setImageDrawable(Pic(if (index == 0) Pic.Kind.DEVICE else Pic.Kind.CARDS, if (look == Look.NEON) edge else front))
-    val words = getChildAt(1) as LinearLayout
-    val title = words.getChildAt(0) as android.widget.TextView
-    title.typeface = look.font()
-    title.setTextColor(front)
-    (words.getChildAt(1) as android.widget.TextView).apply { setTextColor(front); textSize = 14f }
 }

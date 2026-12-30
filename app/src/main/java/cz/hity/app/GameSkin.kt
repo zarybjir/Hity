@@ -1,7 +1,7 @@
 package cz.hity.app
 
 /** Ukládají se stabilní klíče, nikoli pořadí v nabídce. null znamená náhodnou volbu. */
-enum class Look(val title: String, val paper: Int, val ink: Int, val accent: Int, val second: Int, val panel: Int) {
+enum class GameSkin(val title: String, val paper: Int, val ink: Int, val accent: Int, val second: Int, val panel: Int) {
     ORIGINAL("Hity Original", 0xff1b1f3b.toInt(), 0xfffff8ea.toInt(), 0xfff6c445.toInt(), 0xff57ceeb.toInt(), 0xff1b1f3b.toInt()),
     VINYL("Retro Vinyl", 0xffffe8be.toInt(), 0xff171c29.toInt(), 0xffdc4823.toInt(), 0xff006763.toInt(), 0xff302321.toInt()),
     NEON("Neon Party", 0xff100c29.toInt(), 0xfffcf6ff.toInt(), 0xffff49c2.toInt(), 0xff44ecff.toInt(), 0xff180f39.toInt()),
@@ -9,22 +9,22 @@ enum class Look(val title: String, val paper: Int, val ink: Int, val accent: Int
 
     companion object {
         const val RANDOM = "RANDOM"
-        fun read(key: String?): Look? = if (key == RANDOM) null else entries.find { it.name == key } ?: ORIGINAL
+        fun read(key: String?): GameSkin? = if (key == RANDOM) null else entries.find { it.name == key } ?: ORIGINAL
     }
 }
 
 class LookChoice(key: String?, last: String?) {
-    var selected = Look.read(key)
+    var selected = GameSkin.read(key)
         private set
-    var active = selected ?: Look.read(last) ?: Look.ORIGINAL
+    var active = selected ?: GameSkin.read(last) ?: GameSkin.ORIGINAL
         private set
 
-    fun choose(value: Look?) {
+    fun choose(value: GameSkin?) {
         selected = value
         if (value != null) active = value
     }
 
-    fun begin(draw: () -> Look = { Look.entries.random() }) {
+    fun begin(draw: () -> GameSkin = { GameSkin.entries.random() }) {
         active = selected ?: draw()
     }
 }

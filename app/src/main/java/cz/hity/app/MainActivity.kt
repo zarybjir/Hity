@@ -26,7 +26,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 class MainActivity : Activity() {
     private enum class Page { HOME, SETTINGS, HELP }
 
-    private var shownLook = Look.ORIGINAL
+    private var shownLook = GameSkin.ORIGINAL
     private var page = Page.HOME
     private var after: (() -> Unit)? = null // čeká se na odpověď o oprávnění
     private var message = "" // zůstane i po přechodu na jinou stránku
@@ -36,7 +36,7 @@ class MainActivity : Activity() {
     private var lights: Switch? = null
     private var permit: View? = null
     private lateinit var frame: FrameLayout
-    private lateinit var content: View
+    private lateinit var content: FrameLayout
     private val list by lazy { Cards.parse(assets.open("skladby.csv").bufferedReader().use { it.readText() }) }
     private val prefs by lazy { getSharedPreferences("nastaveni", MODE_PRIVATE) }
     private val game by lazy { round ?: Game().also { round = it } }
@@ -78,9 +78,10 @@ class MainActivity : Activity() {
     private fun open(next: Page) {
         val moved = next != page
         page = next
-        shownLook = look()
+        shownLook = skin()
+        content.getChildAt(0).visibility = if (shownLook == GameSkin.ORIGINAL) View.VISIBLE else View.GONE
         frame.setBackgroundColor(when {
-            shownLook == Look.ORIGINAL -> 0
+            shownLook == GameSkin.ORIGINAL -> 0
             next == Page.HOME -> shownLook.paper
             else -> shownLook.panel
         })
@@ -100,7 +101,7 @@ class MainActivity : Activity() {
 
     private fun home(): View {
         val side = landscape
-        val themed = shownLook != Look.ORIGINAL
+        val themed = shownLook != GameSkin.ORIGINAL
         val box = column(this).apply { gravity = Gravity.CENTER; setPadding(dp(16), dp(8), dp(16), dp(8)) }
         val name = if (themed) SleeveLogo(this, shownLook) else column(this).apply {
             for ((text, size, color) in listOf(Triple("Hity", if (side) 44f else 60f, CREAM), Triple("Hádání roku skladeb", 17f, SOFT_CREAM)))
@@ -108,10 +109,9 @@ class MainActivity : Activity() {
         }
         val modes = LinearLayout(this).apply { orientation = if (side && !themed) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
         listOf(
-            mode(Pic.Kind.DEVICE, "Hrát na zařízení", "Pro 1 až ${Table.MAX_PLAYERS} hráčů u jednoho telefonu nebo tabletu", side && !themed) { offerSound(::choosePlayers) },
-            mode(Pic.Kind.CARDS, "Hrát s kartami", "S vytištěnými kartičkami, skladbu pustí QR kód", side && !themed) { offerSound { load { beginLook(); scan() } } },
+            mode(Pic.Kind.DEVICE, "Hrát na zařízení", "Pro 1 až ${Table.MAX_PLAYERS} hráčů u jednoho telefonu nebo tabletu", side && !themed, shownLook) { offerSound(::choosePlayers) },
+            mode(Pic.Kind.CARDS, "Hrát s kartami", "S vytištěnými kartičkami, skladbu pustí QR kód", side && !themed, shownLook) { offerSound { load { beginLook(); scan() } } },
         ).forEachIndexed { i, v ->
-            if (themed) v.styleMode(shownLook, i)
             modes.addView(v, if (side && !themed) LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { if (i > 0) marginStart = dp(16) } else wide(if (i > 0) dp(16) else 0))
         }
         val options = small(Pic.Kind.SETTINGS, "Nastavení") { message = ""; open(Page.SETTINGS) }
@@ -303,7 +303,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (look() != shownLook) open(page)
+        if (skin() != shownLook) open(page)
         showPermit()
         content.visibility = if (Cover.visible) View.INVISIBLE else View.VISIBLE // pod stolem se nic nekreslí
         if (after == null) uncover()

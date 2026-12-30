@@ -4,6 +4,9 @@ Hra na hádání roku českých a světových skladeb na telefonu, tabletu nebo 
 ## Tisk kartiček
 České skladby: `karticky/Hity-karticky.pdf` (349 kartiček, 30 listů). Světové: `karticky/Hity-karticky-svet.pdf` (660 kartiček, 55 listů). Tisk oboustranně, **otočit podél delší strany**, měřítko 100 %, papír 200 až 250 g. Rozřezat podle značek v okraji, kartička má přesně 65 × 65 mm. QR kód je bílý na černé, některé čtečky mimo aplikaci ho nemusí přečíst. Kdo už má vytištěné kartičky do čísla 510, dotiskne u českých list 26 a další, u světových list 18 a další (na listu 18 je šest starších).
 
+## Vzhled
+V Nastavení → Vzhled jsou náhledy Hity Original (výchozí), Retro Vinyl, Neon Party a Premium Minimal. Během hry na zařízení se dá motiv změnit přes Pauza → Vzhled. Náhodný vzhled ponechá současný motiv do začátku nové hry, kdy se vylosuje jeden ze čtyř. Výběr se ukládá.
+
 ## Aplikace
 V telefonu otevřít Releases, stáhnout `hity.apk` a nainstalovat. V aplikaci povolit zakrytí názvu.
 

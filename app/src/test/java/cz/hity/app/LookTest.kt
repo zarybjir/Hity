@@ -7,15 +7,15 @@ import org.junit.Test
 class LookTest {
     @Test fun originalIsDefault() {
         for (key in listOf(null, "old")) {
-            assertEquals(Look.ORIGINAL, LookChoice(key, "NEON").active)
+            assertEquals(GameSkin.ORIGINAL, LookChoice(key, "NEON").active)
         }
     }
 
     @Test fun explicitChoiceWins() {
-        for (look in Look.entries) {
-            val state = LookChoice(look.name, null)
+        for (skin in GameSkin.entries) {
+            val state = LookChoice(skin.name, null)
             state.begin { error("Pevný motiv se nelosuje") }
-            assertEquals(look, state.active)
+            assertEquals(skin, state.active)
         }
     }
 
@@ -23,13 +23,13 @@ class LookTest {
         val state = LookChoice("VINYL", null)
         state.choose(null)
         assertNull(state.selected)
-        assertEquals(Look.VINYL, state.active)
-        state.begin { Look.NEON }
-        val restored = LookChoice(Look.RANDOM, state.active.name)
-        assertEquals(Look.NEON, restored.active)
-        restored.begin { Look.MINIMAL }
-        assertEquals(Look.MINIMAL, restored.active)
-        restored.choose(Look.ORIGINAL)
-        assertEquals(Look.ORIGINAL, restored.active)
+        assertEquals(GameSkin.VINYL, state.active)
+        state.begin { GameSkin.NEON }
+        val restored = LookChoice(GameSkin.RANDOM, state.active.name)
+        assertEquals(GameSkin.NEON, restored.active)
+        restored.begin { GameSkin.MINIMAL }
+        assertEquals(GameSkin.MINIMAL, restored.active)
+        restored.choose(GameSkin.ORIGINAL)
+        assertEquals(GameSkin.ORIGINAL, restored.active)
     }
 }

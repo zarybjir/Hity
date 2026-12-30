@@ -16,6 +16,14 @@ android {
         resValue("color", "brand", "#1b1f3b")
     }
     buildFeatures { buildConfig = true }
+    // Samostatná zkušební instalace vedle vydané aplikace.
+    if (providers.gradleProperty("hityPreview").orNull == "true") {
+        buildTypes.getByName("debug") {
+            applicationIdSuffix = ".preview"
+            resValue("string", "app_name", "Hity Náhled")
+            buildConfigField("String", "REPO", "\"\"")
+        }
+    }
     val keystore = env["KEYSTORE_FILE"]
     if (keystore != null) {
         signingConfigs {

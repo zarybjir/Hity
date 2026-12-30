@@ -12,7 +12,7 @@ import kotlin.math.sin
 
 private fun Context.options() = getSharedPreferences("nastaveni", Context.MODE_PRIVATE)
 private fun Context.choice() = options().let { LookChoice(it.getString("vzhled", null), it.getString("motivHry", null)) }
-fun Context.look() = choice().active
+fun Context.skin() = choice().active
 
 fun Context.beginLook() {
     val choice = choice()
@@ -24,13 +24,13 @@ fun Context.beginLook() {
 fun Context.lookPicker(changed: () -> Unit): View {
     val choice = choice()
     return column(this).apply {
-        fun select(value: Look?) {
+        fun select(value: GameSkin?) {
             choice.choose(value)
-            options().edit().putString("vzhled", value?.name ?: Look.RANDOM)
+            options().edit().putString("vzhled", value?.name ?: GameSkin.RANDOM)
                 .putString("motivHry", choice.active.name).apply()
             changed()
         }
-        for (pair in Look.entries.chunked(2)) {
+        for (pair in GameSkin.entries.chunked(2)) {
             val row = LinearLayout(context).apply { isBaselineAligned = false }
             pair.forEachIndexed { index, item ->
                 val selected = choice.selected == item
@@ -61,17 +61,17 @@ fun Context.lookPicker(changed: () -> Unit): View {
     }
 }
 
-fun Look.font(): Typeface = when (this) {
-    Look.VINYL -> Typeface.create("serif", Typeface.BOLD_ITALIC)
-    Look.NEON -> Typeface.create("sans-serif-black", Typeface.ITALIC)
-    Look.MINIMAL -> Typeface.create("sans-serif-black", Typeface.NORMAL)
-    Look.ORIGINAL -> Typeface.DEFAULT_BOLD
+fun GameSkin.font(): Typeface = when (this) {
+    GameSkin.VINYL -> Typeface.create("serif", Typeface.BOLD_ITALIC)
+    GameSkin.NEON -> Typeface.create("sans-serif-black", Typeface.ITALIC)
+    GameSkin.MINIMAL -> Typeface.create("sans-serif-black", Typeface.NORMAL)
+    GameSkin.ORIGINAL -> Typeface.DEFAULT_BOLD
 }
 
 /** Obal desky ve vektorové kresbě, stejný pro náhled i hlavní stránku. */
-class SleeveLogo(ctx: Context, private val look: Look) : View(ctx) {
+class SleeveLogo(ctx: Context, private val skin: GameSkin) : View(ctx) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val font = look.font()
+    private val font = skin.font()
     init { contentDescription = "Hity" }
     override fun onDraw(c: Canvas) {
         val scale = minOf(width / 210f, height / 120f)
@@ -80,52 +80,52 @@ class SleeveLogo(ctx: Context, private val look: Look) : View(ctx) {
         c.scale(scale, scale)
         val p = paint
         p.style = Paint.Style.FILL
-        when (look) {
-            Look.VINYL, Look.MINIMAL -> {
-                val retro = look == Look.VINYL
+        when (skin) {
+            GameSkin.VINYL, GameSkin.MINIMAL -> {
+                val retro = skin == GameSkin.VINYL
                 val x = if (retro) 0f else -40f
-                p.color = if (retro) look.ink else 0xffe6e2d9.toInt()
+                p.color = if (retro) skin.ink else 0xffe6e2d9.toInt()
                 c.drawCircle(x, 0f, 58f, p)
                 p.style = Paint.Style.STROKE
                 p.strokeWidth = .85f
                 p.color = if (retro) 0xff424047.toInt() else -1
                 for (i in 8..22) c.drawCircle(x, 0f, i * 2.5f, p)
                 p.style = Paint.Style.FILL
-                p.color = look.accent
+                p.color = skin.accent
                 c.drawCircle(x, 0f, 19f, p)
                 if (retro) {
                     c.rotate(-10f)
                     for (i in 0..2) {
-                        p.color = when (i) { 0 -> look.accent; 1 -> YELLOW; else -> look.second }
+                        p.color = when (i) { 0 -> skin.accent; 1 -> YELLOW; else -> skin.second }
                         val y = 31f + 6f * i
                         c.drawRoundRect(-86f, y, 81f - i * 14, y + 6f, 3f, 3f, p)
                     }
                 }
             }
-            Look.NEON -> {
+            GameSkin.NEON -> {
                 for (i in -19..19) {
-                    p.color = if (i < 0) look.second else look.accent
+                    p.color = if (i < 0) skin.second else skin.accent
                     val h = 8f + 27f * sin(i * .57f) * sin(i * .57f)
                     p.alpha = if (i in -12..12) 65 else 175
                     c.drawRoundRect(i * 5f, -h, i * 5f + 3, h, 1f, 1f, p)
                 }
                 c.rotate(-7f)
-                p.color = look.second
+                p.color = skin.second
                 c.drawRoundRect(-54f, 33f, 51f, 36f, 2f, 2f, p)
             }
-            Look.ORIGINAL -> Unit
+            GameSkin.ORIGINAL -> Unit
         }
         p.textAlign = Paint.Align.CENTER
         p.typeface = font
         p.textSize = 74f
-        if (look == Look.VINYL || look == Look.NEON) {
+        if (skin == GameSkin.VINYL || skin == GameSkin.NEON) {
             p.style = Paint.Style.STROKE
             p.strokeWidth = 6f
-            p.color = if (look == Look.VINYL) look.ink else look.accent
+            p.color = if (skin == GameSkin.VINYL) skin.ink else skin.accent
             c.drawText("Hity", 0f, 20f, p)
         }
         p.style = Paint.Style.FILL
-        p.color = if (look == Look.VINYL) look.paper else look.ink
+        p.color = if (skin == GameSkin.VINYL) skin.paper else skin.ink
         c.drawText("Hity", 0f, 20f, p)
         c.restore()
     }
