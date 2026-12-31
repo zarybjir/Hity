@@ -3,36 +3,19 @@ package cz.hity.app
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.abs
-import kotlin.math.sqrt
+import java.io.File
 
 class FanfareTest {
-    private val sound = Fanfare.sound
-    private fun power(from: Float, to: Float): Double {
-        val a = (from * Fanfare.RATE).toInt() * 2; val b = (to * Fanfare.RATE).toInt() * 2
-        var sum = 0.0; for (i in a until b) sum += (sound[i] / 32768.0).let { it * it }
-        return sqrt(sum / (b - a))
+    /** Délka zvuku je v poslední stránce souboru Ogg jako počet vzorků. */
+    @Test fun zvukOdpovidaDelceOhnostroje() {
+        val b = File("src/main/res/raw/fanfara.ogg").readBytes()
+        val last = (b.size - 27 downTo 0).first { b[it] == 'O'.code.toByte() && b[it + 1] == 'g'.code.toByte() && b[it + 2] == 'g'.code.toByte() && b[it + 3] == 'S'.code.toByte() }
+        var samples = 0L; for (k in 7 downTo 0) samples = samples shl 8 or (b[last + 6 + k].toLong() and 255)
+        assertEquals(Fanfare.LENGTH, samples / 44100f, 0.05f)
     }
-
-    @Test fun zvukJeCelyAneprebuzeny() {
-        assertEquals((Fanfare.LENGTH * Fanfare.RATE).toInt() * 2, sound.size)
-        assertTrue(sound.all { abs(it.toInt()) < 32000 })
-        assertTrue(power(0.2f, 5f) > 0.08)
-        assertTrue(abs(sound.last().toInt()) < 40)
-    }
-
-    @Test fun hlavniUderJeNejsilnejsi() = assertTrue(power(Fanfare.PEAK, Fanfare.PEAK + 1) > power(0.5f, 5f) * 1.2)
 
     @Test fun ohnostrojDohoriDoKonceFanfary() {
         assertTrue(Fanfare.shells.all { it.at + 2.4f < Fanfare.LENGTH })
         assertEquals(1, Fanfare.shells.count { it.kind == Shell.Kind.MARK && it.at == Fanfare.PEAK })
-    }
-
-    @Test fun fanfaraSePripraviPredKoncem() {
-        val deck = List(12) { Song(1950 + it, "a$it", "b$it", "") }
-        val t = Table(2, deck, goal = 4)
-        assertTrue(!t.closing)
-        t.put(t.hand.size) // druhá správně zařazená kartička, do čtyř chybí dvě
-        assertTrue(t.closing)
     }
 }

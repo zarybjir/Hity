@@ -64,9 +64,6 @@ class Table(val players: Int, private val deck: List<Song>, private val goal: In
         if (guessed.add(what)) purse[turn]++ else { guessed.remove(what); purse[turn]-- }
     }
 
-    /** Hra může brzy skončit. */
-    val closing get() = deck.size - drawn < 3 || (0 until players).any { score(it) >= goal - 2 }
-
     /** V balíčku je skladba na výměnu. */
     val more get() = drawn < deck.size
 

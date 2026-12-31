@@ -67,8 +67,8 @@ object Score {
     private val LEAD = floatArrayOf(440f, 523.25f, 659.25f, 523.25f, 349.23f, 440f, 523.25f, 440f, 392f, 523.25f, 659.25f, 783.99f, 587.33f, 493.88f, 392f, 493.88f)
 }
 
-/** Přehraje vypočítaný zvuk stejnou cestou jako hudební přehrávač, bez zadání testovací skladbu [Score]. */
-class Tune(private val length: Float = Score.length, private val channels: Int = 1, sound: () -> ShortArray = Score::render) {
+/** Přehraje [Score] stejnou cestou jako hudební přehrávač. */
+class Tune {
     @Volatile private var track: AudioTrack? = null
     @Volatile private var run = true
     private val stamp = AudioTimestamp()
@@ -78,19 +78,18 @@ class Tune(private val length: Float = Score.length, private val channels: Int =
 
     init {
         Thread({
-            try { play(sound()) } catch (e: Exception) { Log.w("Hity", "Zvuk nejde přehrát", e) }
+            try { play(Score.render()) } catch (e: Exception) { Log.w("Hity", "Testovací skladba nejde přehrát", e) }
             over = true
             track?.let { track = null; it.release() }
         }, "skladba").start()
     }
 
     private fun play(sound: ShortArray) {
-        val mask = if (channels == 2) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO
-        val least = AudioTrack.getMinBufferSize(Score.RATE, mask, AudioFormat.ENCODING_PCM_16BIT)
+        val least = AudioTrack.getMinBufferSize(Score.RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val t = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-            .setAudioFormat(AudioFormat.Builder().setSampleRate(Score.RATE).setChannelMask(mask).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-            .setBufferSizeInBytes(maxOf(least, Score.RATE / 2 * channels)).build()
+            .setAudioFormat(AudioFormat.Builder().setSampleRate(Score.RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+            .setBufferSizeInBytes(maxOf(least, Score.RATE / 2)).build()
         track = t
         t.play()
         var at = 0
@@ -100,7 +99,7 @@ class Tune(private val length: Float = Score.length, private val channels: Int =
 
     /** Které místo skladby je právě slyšet, v sekundách. */
     @Synchronized fun time(): Float {
-        if (over) return length
+        if (over) return Score.length
         val t = track ?: return 0f
         return runCatching {
             if (t.getTimestamp(stamp) && stamp.framePosition > 0) (stamp.framePosition + (System.nanoTime() - stamp.nanoTime) * Score.RATE / 1_000_000_000L) / Score.RATE.toFloat()

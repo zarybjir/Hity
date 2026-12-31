@@ -11,6 +11,8 @@ import android.graphics.Shader
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaPlayer
+import android.util.Log
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -28,10 +30,10 @@ import kotlin.random.Random
 class Fireworks(ctx: Context, private val winners: List<Int>, accent: Int, second: Int) {
     private val audio = ctx.getSystemService(AudioManager::class.java)
     // Přehrávač na dobu fanfáry ztichne a po ní sám pokračuje.
-    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+    private val kind = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
+    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(kind)
         .setOnAudioFocusChangeListener { if (it < 0) hush() }.build()
-    private var tune: Tune? = null
+    private var player: MediaPlayer? = null
     private var waited = 0f
     private var clock = -1f
 
@@ -41,30 +43,39 @@ class Fireworks(ctx: Context, private val winners: List<Int>, accent: Int, secon
 
     init {
         audio.requestAudioFocus(focus)
-        tune = Tune(Fanfare.LENGTH, 2) { Fanfare.sound }
+        val p = MediaPlayer()
+        player = p
+        try {
+            p.setAudioAttributes(kind)
+            ctx.resources.openRawResourceFd(R.raw.fanfara).use { p.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+            p.setOnPreparedListener { if (player === it) it.start() }
+            p.setOnCompletionListener { hush() }
+            p.setOnErrorListener { _, _, _ -> hush(); true }
+            p.prepareAsync()
+        } catch (e: Exception) { Log.w("Hity", "Fanfára nejde přehrát", e); hush() }
     }
 
     /** Fanfára skončí, obraz doběhne. */
     fun hush() {
-        val t = tune ?: return
-        tune = null
-        t.stop()
+        val p = player ?: return
+        player = null
+        p.release()
         audio.abandonAudioFocusRequest(focus)
     }
 
     /** Obraz se řídí zvukem. Když zvuk nehraje, běží podle hodin. */
     fun step(dt: Float) {
         pace += (dt - pace) * 0.05f
-        val t = tune
-        val heard = if (t == null || t.over) -1f else t.time()
+        val p = player
+        val heard = if (p != null && p.isPlaying) p.currentPosition / 1000f else -1f
         if (clock < 0) {
             waited += dt
-            if (heard > 0) clock = heard else if (t == null || t.over || waited > 1.5f) clock = 0f
+            if (heard > 0) clock = heard else if (p == null || waited > 1.5f) clock = 0f
         } else {
             clock += dt
             if (heard > 0) { val d = heard - clock; clock += if (abs(d) > 0.25f) d else d * 0.08f }
         }
-        if (over || t?.over == true) hush()
+        if (over) hush()
     }
 
     private class Stars(val n: Int) { val x = FloatArray(n); val y = FloatArray(n); val life = FloatArray(n); val luck = FloatArray(n) }

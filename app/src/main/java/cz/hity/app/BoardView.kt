@@ -181,8 +181,6 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         } else if (jump) stage.song(table.song)
         flipAt = 0
         victoryPending = false
-        // Fanfára se počítá dopředu, když už někomu chybí nejvýš dvě kartičky nebo dochází balíček.
-        if (table.closing) Thread({ Fanfare.sound }, "fanfara").apply { priority = Thread.MIN_PRIORITY }.start()
         if (jump) seats.forEach { s -> s.rows.flatten().forEach { it.x = it.toX; it.y = it.toY; it.vx = 0f; it.vy = 0f } }
         invalidate()
     }
