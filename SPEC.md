@@ -77,6 +77,7 @@ Automatické rozpoznání řečené odpovědi, iPhone, přihlášení ke Spotify
 - 2026-12-29: záblesk palety se uživateli nelíbil. Při předání tahu teď vyjde od předchozího hráče vějíř světelných vláken, přejde stolem, odhalí novou vizualizaci a rozsvítí paletu dalšího hráče. Kartičky na cestě lehce nadzvedne. U jedné palety vychází od spodního okraje. Trvá sekundu. Paleta svítí jako prosvícená voda a dotyk na ní i na obrazu dělá vlnky, které se odrážejí od okrajů.
 - 2026-12-29: na přání uživatele má hlavní menu křížek, který zavře aplikaci i hudbu.
 - 2026-12-29: Avicii – Wake Me Up podle uživatele hrála jinou píseň, i když název a kanál odkazu seděly. Odkaz je vyměněný za oficiální video s textem z kanálu Avicii.
+- 2026-12-31: na přání uživatele má vítěz ohňostroj a fanfáru. Hudba ztichne, stůl potemní a asi 12 vteřin nad ním vybuchují rakety v rytmu žesťové fanfáry. V hlavním úderu se z jisker složí značka vítěze s korunou a přiletí konfety, při remíze má svou značku každý vítěz. Pak hudba pokračuje. Odkrytá kartička a tlačítko Ukončit hru zůstávají vidět.
 
 ## Později
 - Jména hráčů, výběr podle počtu zhlédnutí, bodování, verze pro iPhone.

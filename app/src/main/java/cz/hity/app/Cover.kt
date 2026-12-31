@@ -112,7 +112,10 @@ object Cover {
         val center = LinearLayout(ctx).apply { gravity = Gravity.CENTER; clipChildren = false } // tlačítko dalšího tahu a uznání žetonů
         val guesses = mutableListOf<Pair<Table.Guess, CheckBox>>()
         fun play() = Player.play(ctx, table.song)
-        fun end() { onEnd(); back(ctx, false) }
+        lateinit var board: BoardView
+        // Přehrávač se zastaví dřív než fanfára, jinak by po ní sám pokračoval.
+        fun hush() { Player.stop(ctx); board.hush() }
+        fun end() { hush(); onEnd(); back(ctx, false) }
         var theme = ctx.skin()
         fun fill() {
             button.visibility = if (table.phase == Table.Phase.PLACING) View.INVISIBLE else View.VISIBLE
@@ -146,7 +149,7 @@ object Cover {
             else say(if (!table.more) "V balíčku už není žádná další skladba." else "Přeskočení stojí ${Table.PRICE} žetony. Vadnou skladbu jde vyměnit v nabídce pod Pauzou.")
             return ok
         }
-        val board = BoardView(ctx, table, facing, ::price, { skip(price()) }) {
+        board = BoardView(ctx, table, facing, ::price, { skip(price()) }) {
             fill()
             // Klepnutí hned po puštění kartičky by přeskočilo odpověď.
             button.isEnabled = false
@@ -171,11 +174,11 @@ object Cover {
         val names = mutableListOf<() -> Unit>()
         lateinit var resetMenu: () -> Unit
         fun resume() { resetMenu(); menu.visibility = View.GONE; Player.resume(ctx) }
-        val start = ctx.round(false, "Pustit znovu") { board.probe?.quiet(); play() }
+        val start = ctx.round(false, "Pustit znovu") { board.probe?.quiet(); hush(); play() }
         val pause = ctx.round(true, "Pauza a nabídka") {
             names.forEach { it() } // stav zvuku je potřeba zjistit ještě před pauzou
             board.probe?.quiet()
-            Player.stop(ctx)
+            hush()
             menu.getChildAt(0).rotation = if (facing && table.turn == 1) 180f else 0f
             menu.visibility = View.VISIBLE
         }

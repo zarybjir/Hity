@@ -69,6 +69,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
     private var gapAt = 0
     private var open = 0f // rozevření mezery 0 až 1 podle vzdálenosti
     private var victoryPending = false
+    private var party: Fireworks? = null
     private val feedback = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
     private var flipAt = 0L
     private var frame = 0L
@@ -144,7 +145,7 @@ class BoardView(context: Context, private val table: Table, private val facing: 
     /** Při otočení se stůl jen na okamžik vyjme a vrátí, testovací skladba hraje dál. */
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        Handler(Looper.getMainLooper()).postDelayed({ if (!isAttachedToWindow) probe?.quiet() }, 500)
+        Handler(Looper.getMainLooper()).postDelayed({ if (!isAttachedToWindow) { probe?.quiet(); hush() } }, 500)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldW: Int, oldH: Int) {
@@ -180,6 +181,8 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         } else if (jump) stage.song(table.song)
         flipAt = 0
         victoryPending = false
+        // Fanfára se počítá dopředu, když už někomu chybí nejvýš dvě kartičky nebo dochází balíček.
+        if (table.closing) Thread({ Fanfare.sound }, "fanfara").apply { priority = Thread.MIN_PRIORITY }.start()
         if (jump) seats.forEach { s -> s.rows.flatten().forEach { it.x = it.toX; it.y = it.toY; it.vx = 0f; it.vy = 0f } }
         invalidate()
     }
@@ -362,7 +365,10 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         }
     }
 
-    /** Druhá vlna po otočení karty patří vítězům, i při dohrání balíčku. */
+    /** Ztiší fanfáru. */
+    fun hush() { party?.hush() }
+
+    /** Konfety v hlavním úderu fanfáry patří vítězům, i při dohrání balíčku. */
     private fun celebrate() {
         val colors = table.winners.map { Mark.color(it) } + listOf(skin.accent, skin.second, CREAM)
         repeat(144) { i ->
@@ -402,9 +408,15 @@ class BoardView(context: Context, private val table: Table, private val facing: 
         val now = SystemClock.uptimeMillis()
         if (victoryPending && now - flipAt >= 500L) {
             victoryPending = false
-            celebrate()
+            party = Fireworks(context, table.winners, skin.accent, skin.second)
         }
         val dt = ((now - frame) / 1000f).coerceIn(0f, 0.05f)
+        party?.let { p ->
+            val before = p.time
+            p.step(min(0.25f, (now - frame) / 1000f))
+            if (before < Fanfare.PEAK && p.time >= Fanfare.PEAK) celebrate()
+            if (p.over) party = null
+        }
         frame = now
         // Krátké kroky, aby pružina zůstala stabilní i při pomalém vykreslování.
         repeat(4) { seats.forEach { s -> s.rows.forEach { r -> r.forEach { it.step(dt / 4, 190f) } } }; blind?.step(dt / 4, if (dragging) 900f else 160f); thrown?.step(dt / 4, 260f) }
@@ -437,32 +449,17 @@ class BoardView(context: Context, private val table: Table, private val facing: 
             }
             val placed = if (s === seat && table.phase != Table.Phase.PLACING) s.rows.flatten().getOrNull(table.place) else null
             for (t in s.rows.flatten()) if (t !== placed) at(canvas, t) { val k = lift(s, t); if (k > 0.01f) canvas.scale(1 + 0.09f * k, 1 + 0.09f * k); face(canvas, t, s.size, k) }
-            placed?.let { t ->
-                // Otočení: zúží se rubem, rozšíří se s rokem.
-                val flip = ((now - flipAt) / 480f).coerceIn(0f, 1f)
-                // Po otočení se kartička na chvíli zvětší, jméno a název si tak přečtou všichni.
-                pop += ((if (flip > 0.5f && now < bigTill) 1f else 0f) - pop) * min(1f, dt * 9)
-                val big = 1 + max(0f, min(2.1f, card * 1.3f / s.size) - 1) * pop
-                val room = s.size * 0.5f * big + 14 * resources.displayMetrics.density
-                canvas.save()
-                canvas.translate(t.x.coerceIn(room, max(room, width - room)) - t.x, t.y.coerceIn(room, max(room, height - room)) - t.y)
-                canvas.scale(big, big, t.x, t.y)
-                at(canvas, t) {
-                    canvas.scale(abs(1 - 2 * flip).coerceAtLeast(0.02f), 1f)
-                    if (flip < 0.5f) back(canvas, s.size) else {
-                        val c = if (table.correct) GOOD else BAD
-                        halo(canvas, s.size, c, 0.6f + 0.4f * level)
-                        face(canvas, t, s.size)
-                        square(s.size * 0.46f)
-                        stroke.color = c; stroke.strokeWidth = s.size * 0.05f
-                        canvas.drawRect(box, stroke)
-                        if (table.correct) confirm(canvas, s.size, now - flipAt - 240L)
-                    }
-                }
-                canvas.restore()
-            }
+            if (placed != null && party == null) placed(canvas, s, now, level, dt)
             // Deska čekajícího hráče naproti pohasne i s kartičkami.
             if (facing) shade(canvas, 1 - light(s))
+        }
+        // Ohňostroj je nad stolem, odkrytá kartička nad ním zůstává čitelná. Naproti sobě stoupá od vítěze.
+        party?.let { p ->
+            canvas.save()
+            if (facing && table.winners == listOf(1)) canvas.rotate(180f, width / 2f, height / 2f)
+            p.draw(canvas, width.toFloat(), height.toFloat())
+            canvas.restore()
+            if (table.phase != Table.Phase.PLACING) turned(canvas, seat) { placed(canvas, seat, now, level, dt) }
         }
         if (blind != null || thrown != null) turned(canvas, seat) {
             bin(canvas, dt)
@@ -493,6 +490,33 @@ class BoardView(context: Context, private val table: Table, private val facing: 
             canvas.save(); canvas.rotate(p.x * 2, p.x, p.y); canvas.drawRect(p.x - r, p.y - r * 0.6f, p.x + r, p.y + r * 0.6f, fill); canvas.restore()
         }
         postInvalidateOnAnimation()
+    }
+
+    /** Právě umístěná kartička se otočí a na chvíli zvětší. */
+    private fun placed(canvas: Canvas, s: Seat, now: Long, level: Float, dt: Float) {
+        val t = s.rows.flatten().getOrNull(table.place) ?: return
+        // Otočení: zúží se rubem, rozšíří se s rokem.
+        val flip = ((now - flipAt) / 480f).coerceIn(0f, 1f)
+        // Po otočení se kartička na chvíli zvětší, jméno a název si tak přečtou všichni.
+        pop += ((if (flip > 0.5f && now < bigTill) 1f else 0f) - pop) * min(1f, dt * 9)
+        val big = 1 + max(0f, min(2.1f, card * 1.3f / s.size) - 1) * pop
+        val room = s.size * 0.5f * big + 14 * resources.displayMetrics.density
+        canvas.save()
+        canvas.translate(t.x.coerceIn(room, max(room, width - room)) - t.x, t.y.coerceIn(room, max(room, height - room)) - t.y)
+        canvas.scale(big, big, t.x, t.y)
+        at(canvas, t) {
+            canvas.scale(abs(1 - 2 * flip).coerceAtLeast(0.02f), 1f)
+            if (flip < 0.5f) back(canvas, s.size) else {
+                val c = if (table.correct) GOOD else BAD
+                halo(canvas, s.size, c, 0.6f + 0.4f * level)
+                face(canvas, t, s.size)
+                square(s.size * 0.46f)
+                stroke.color = c; stroke.strokeWidth = s.size * 0.05f
+                canvas.drawRect(box, stroke)
+                if (table.correct) confirm(canvas, s.size, now - flipAt - 240L)
+            }
+        }
+        canvas.restore()
     }
 
     private inline fun turned(canvas: Canvas, s: Seat, draw: () -> Unit) {

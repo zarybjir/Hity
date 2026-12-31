@@ -46,6 +46,14 @@ object Mark {
         }
     }
 
+    /** Body rozložené po obrysu značky, dvojice x a y. */
+    fun outline(player: Int, count: Int) = around(shapes[player % 8], count)
+    fun crown(count: Int) = around(Path().apply { moveTo(-1f, 0.7f); lineTo(-1.15f, -0.5f); lineTo(-0.5f, 0.1f); lineTo(0f, -0.8f); lineTo(0.5f, 0.1f); lineTo(1.15f, -0.5f); lineTo(1f, 0.7f); close() }, count)
+    private fun around(path: Path, count: Int): FloatArray {
+        val m = PathMeasure(path, true); val at = FloatArray(2)
+        return FloatArray(2 * count) { i -> if (i % 2 == 0) { m.getPosTan(m.length * (i / 2) / count, at, null); at[0] } else at[1] }
+    }
+
     /** Kamínek se značkou. [power] 1 je hráč na tahu, svítí celý. */
     fun draw(c: Canvas, player: Int, x: Float, y: Float, r: Float, power: Float) {
         val color = color(player)
