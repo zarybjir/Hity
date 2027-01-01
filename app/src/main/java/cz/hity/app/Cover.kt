@@ -93,7 +93,7 @@ object Cover {
     }
 
     /** Hra na zařízení. [facing]: dva hráči sedí proti sobě a sdílejí stůl. onTurn dostane každou skladbu, která začne hrát. */
-    fun table(context: Context, table: Table, facing: Boolean, onTurn: (Song) -> Unit, onEnd: () -> Unit) {
+    fun table(context: Context, table: Table, facing: Boolean, onTurn: (Song) -> Unit, onEnd: () -> Unit, onBad: (Song) -> Unit = {}) {
         val ctx = context.applicationContext
         hide(ctx)
         val root = FrameLayout(ctx).apply { isClickable = true }
@@ -108,6 +108,7 @@ object Cover {
         }
         note = pill
         lateinit var button: Button
+        lateinit var again: Button // odveta se stejnými hráči
         lateinit var plain: Drawable // pozadí tlačítka s textem
         val center = LinearLayout(ctx).apply { gravity = Gravity.CENTER; clipChildren = false } // tlačítko dalšího tahu a uznání žetonů
         val guesses = mutableListOf<Pair<Table.Guess, CheckBox>>()
@@ -115,7 +116,7 @@ object Cover {
         lateinit var board: BoardView
         // Přehrávač se zastaví dřív než fanfára, jinak by po ní sám pokračoval.
         fun hush() { Player.stop(ctx); board.hush() }
-        fun end() { hush(); onEnd(); back(ctx, false) }
+        fun end(again: Boolean = false) { hush(); onEnd(); back(ctx, false, if (again) table.players else 0) }
         var theme = ctx.skin()
         fun fill() {
             button.visibility = if (table.phase == Table.Phase.PLACING) View.INVISIBLE else View.VISIBLE
@@ -123,6 +124,7 @@ object Cover {
             // Další tah je jen barva a značka toho, kdo je na řadě, se šipkami. Text zůstává na konci hry.
             val over = table.phase == Table.Phase.OVER
             button.text = if (over) "Ukončit hru" else ""
+            again.visibility = if (over) View.VISIBLE else View.GONE
             button.background = when {
                 !over -> Mark.Next(if (table.players == 1) null else table.following)
                 theme == GameSkin.ORIGINAL -> plain
@@ -152,8 +154,8 @@ object Cover {
         board = BoardView(ctx, table, facing, ::price, { skip(price()) }) {
             fill()
             // Klepnutí hned po puštění kartičky by přeskočilo odpověď.
-            button.isEnabled = false
-            button.postDelayed({ button.isEnabled = true }, 800)
+            button.isEnabled = false; again.isEnabled = false
+            button.postDelayed({ button.isEnabled = true; again.isEnabled = true }, 800)
         }
         button = ctx.button("", CREAM, INK) {
             if (table.phase == Table.Phase.OVER) end() else {
@@ -165,6 +167,7 @@ object Cover {
             }
         }
         plain = button.background
+        again = ctx.button("Hrát znovu", 0, CREAM) { end(true) }.apply { background = ctx.glass(0xF01B2440.toInt()); textSize = 15f; minHeight = 0; minimumHeight = 0; setPadding(ctx.dp(6), 0, ctx.dp(6), 0) }
         button.setPadding(ctx.dp(6), ctx.dp(5), ctx.dp(6), ctx.dp(5))
         button.compoundDrawablePadding = ctx.dp(1)
         if (table.bonus) Table.Guess.entries.forEach { g ->
@@ -212,11 +215,14 @@ object Cover {
             }
             val top = LinearLayout(ctx).apply { isBaselineAligned = false }
             top.addView(ctx.button("Pokračovat", YELLOW, INK) { resume() }, share(0).apply { height = ctx.dp(60) })
-            if (table.bonus) {
-                val swap = ctx.button("Vyměnit vadnou skladbu", 0, CREAM) { menu.visibility = View.GONE; if (skip(0)) board.refresh() else Player.resume(ctx) }.apply { textSize = 15f }
-                top.addView(swap, share(ctx.dp(12)).apply { height = ctx.dp(60) })
-                names += { swap.visibility = if (table.phase == Table.Phase.PLACING) View.VISIBLE else View.GONE }
-            }
+            // Chybu v odkazu jde často poznat až po otočení, tehdy se skladba jen vyřadí z dalších her.
+            top.addView(ctx.button("Vyřadit vadnou skladbu", 0, CREAM) {
+                val song = table.song
+                menu.visibility = View.GONE
+                if (table.phase == Table.Phase.PLACING && skip(0)) board.refresh() else Player.resume(ctx)
+                onBad(song)
+                say("Skladba se v dalších hrách neobjeví. Vrátit ji jde v nastavení.")
+            }.apply { textSize = 15f }, share(ctx.dp(12)).apply { height = ctx.dp(60) })
             list.addView(top, wide(0))
             fun switch(name: () -> String, action: () -> Unit): Button {
                 lateinit var b: Button
@@ -277,6 +283,7 @@ object Cover {
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = ctx.dp(8) })
             center.addView(button, LinearLayout.LayoutParams(next, ctx.dp(if (flat || guesses.isEmpty()) 84 else 72)).apply { if (flat) { marginStart = ctx.dp(12); marginEnd = ctx.dp(12) } })
             if (flat) guesses.lastOrNull()?.let { center.addView(it.second, chipSize(0)) }
+            center.addView(again, if (flat) LinearLayout.LayoutParams(next, ctx.dp(84)) else LinearLayout.LayoutParams(next, ctx.dp(44)).apply { topMargin = ctx.dp(4) })
             val width = if (flat) FrameLayout.LayoutParams.WRAP_CONTENT else maxOf(next, minOf(ctx.dp(236), w - 2 * (edge + round + ctx.dp(8))))
             val tall = ctx.dp(132)
             root.addView(center, FrameLayout.LayoutParams(width, tall, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = maxOf(ctx.dp(30), board.middle.toInt() - tall / 2) })
@@ -385,9 +392,9 @@ object Cover {
     }
 
     /** Okno zmizí až v MainActivity, aby mezitím nebyl vidět přehrávač. */
-    private fun back(ctx: Context, scan: Boolean) {
+    private fun back(ctx: Context, scan: Boolean, again: Int = 0) {
         Player.stop(ctx)
-        ctx.startActivity(Intent(ctx, MainActivity::class.java).putExtra(MainActivity.SCAN, scan)
+        ctx.startActivity(Intent(ctx, MainActivity::class.java).putExtra(MainActivity.SCAN, scan).putExtra(MainActivity.AGAIN, again)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
     }
 

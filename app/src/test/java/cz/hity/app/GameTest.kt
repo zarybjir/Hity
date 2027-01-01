@@ -32,4 +32,14 @@ class GameTest {
         game.songs = songs
         assertEquals(songs.drop(3).toSet(), game.deck().take(2).toSet())
     }
+
+    @Test fun heardSongsSurviveRestart() {
+        var kept = emptySet<String>()
+        Game(heard = kept) { kept = it }.also { it.songs = songs }.run { deck(); mark(songs[1]); mark(songs[3]) }
+        assertEquals(setOf("id2", "id4"), kept)
+        val next = Game(heard = kept) { kept = it }.also { it.songs = songs }
+        assertEquals(setOf(songs[0], songs[2], songs[4]), next.deck().take(3).toSet())
+        songs.forEach(next::mark); next.deck()
+        assertEquals(emptySet<String>(), kept)
+    }
 }

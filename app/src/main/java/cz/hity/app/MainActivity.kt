@@ -39,7 +39,14 @@ class MainActivity : Activity() {
     private lateinit var content: FrameLayout
     private val list by lazy { Cards.parse(assets.open("skladby.csv").bufferedReader().use { it.readText() }) }
     private val prefs by lazy { getSharedPreferences("nastaveni", MODE_PRIVATE) }
-    private val game by lazy { round ?: Game().also { round = it } }
+    private val game by lazy { round ?: applicationContext.getSharedPreferences("nastaveni", MODE_PRIVATE).let { p ->
+        Game(heard = p.getStringSet(HEARD, emptySet())!!) { p.edit().putStringSet(HEARD, it).apply() }.also { round = it }
+    } }
+    /** Vyřazené vadné skladby podle ID videa. S opraveným odkazem se skladba vrátí sama. */
+    private val bad get() = prefs.getStringSet(BAD, emptySet())!!
+    private val good get() = bad.let { off -> list.filter { it.youtube !in off } }
+    private val saved get() = prefs.getString(SAVED, null)
+    private var shownSaved: String? = null
     private val filter get() = Filter(chosen(Origin.entries), chosen(Decade.entries), chosen(Style.entries))
     private val landscape get() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
@@ -79,6 +86,7 @@ class MainActivity : Activity() {
         val moved = next != page
         page = next
         shownLook = skin()
+        shownSaved = saved
         content.getChildAt(0).visibility = if (shownLook == GameSkin.ORIGINAL) View.VISIBLE else View.GONE
         frame.setBackgroundColor(when {
             shownLook == GameSkin.ORIGINAL -> 0
@@ -135,16 +143,16 @@ class MainActivity : Activity() {
             hero.addView(modes, if (side) share(dp(16)).apply { weight = 1.25f } else wide(dp(12)))
             row.addView(options, share(0)); row.addView(guide, share(dp(10)))
             if (!corner) row.addView(close, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(10) })
-            box.addView(hero, wide(0)); box.addView(row, wide(dp(14)))
+            box.addView(hero, wide(0)); goOn()?.let { box.addView(it, wide(dp(14))) }; box.addView(row, wide(dp(14)))
             note?.setTextColor(shownLook.ink)
         } else if (side) {
             fun own() = LinearLayout.LayoutParams(dp(168), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12) }
             row.addView(name, share(0)); row.addView(options, own()); row.addView(guide, own())
             if (!corner) row.addView(close, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(12) })
-            box.addView(row, wide(0)); box.addView(modes, wide(dp(18)))
+            box.addView(row, wide(0)); goOn()?.let { box.addView(it, wide(dp(14))) }; box.addView(modes, wide(dp(if (shownSaved == null) 18 else 14)))
         } else {
             row.addView(options, share(0)); row.addView(guide, share(dp(12)))
-            box.addView(name, wide(0)); box.addView(modes, wide(dp(32))); box.addView(row, wide(dp(20)))
+            box.addView(name, wide(0)); goOn()?.let { box.addView(it, wide(dp(24))) }; box.addView(modes, wide(dp(if (shownSaved == null) 32 else 16))); box.addView(row, wide(dp(20)))
         }
         count = label("", 15f, SOFT_CREAM).apply { gravity = Gravity.CENTER }
         if (themed) count?.setTextColor(shownLook.ink)
@@ -164,6 +172,16 @@ class MainActivity : Activity() {
             if (corner) addView(close, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.TOP or Gravity.END).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) })
         }
     }
+
+    /** Tlačítko pro návrat k rozehrané hře, bez ní null. */
+    private fun goOn(): View? {
+        val t = shownSaved?.let(::restore) ?: return null
+        val plain = shownLook == GameSkin.ORIGINAL
+        val who = when (t.players) { 1 -> "1 hráč"; in 2..4 -> "${t.players} hráči"; else -> "${t.players} hráčů" }
+        return button("Pokračovat ve hře: $who", if (plain) YELLOW else shownLook.ink, if (plain) INK else shownLook.paper) { offerSound(::resumeGame) }
+    }
+
+    private fun restore(text: String) = Table.load(text, list.associateBy { it.youtube })
 
     /** Zavře celou aplikaci i s hudbou, kterou pustila. */
     private fun quit() {
@@ -204,7 +222,7 @@ class MainActivity : Activity() {
             count = label("", 16f, YELLOW, true)
             clear = button("Zrušit výběr", 0, CREAM) { prefs.edit().remove(FILTER).apply(); message = ""; open(page) }.apply { textSize = 15f; minHeight = dp(48) }
             addView(LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(48); addView(count, share(0)); addView(clear) }, wide(dp(14)))
-        }),
+        }) + listOfNotNull(dropped()),
         listOf(panel(Pic.Kind.SETTINGS, "Vzhled") {
             addView(lookPicker { open(page) }, wide(dp(4)))
         }, panel(Pic.Kind.PLAY, "Hra") {
@@ -232,6 +250,25 @@ class MainActivity : Activity() {
         }),
     )
 
+    /** Seznam vyřazených skladeb s návratem do hry, prázdný se neukazuje. */
+    private fun dropped(): View? {
+        val songs = bad.let { off -> list.filter { it.youtube in off } }.ifEmpty { return null }
+        return panel(Pic.Kind.CLOSE, "Vyřazené skladby") {
+            addView(label("Ve hře na zařízení se neobjeví. Vyřazují se v nabídce pod Pauzou.", 14f, SOFT_CREAM), wide(dp(6)))
+            songs.forEach { s ->
+                addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(label("${s.artist}: ${s.title}", 15f, CREAM), share(0))
+                    addView(button("Vrátit", 0, CREAM) { prefs.edit().putStringSet(BAD, bad - s.youtube).apply(); open(page) }.apply { textSize = 15f; minHeight = dp(48) })
+                }, wide(dp(8)))
+            }
+            addView(button("Sdílet seznam", 0, CREAM) {
+                val text = songs.joinToString("\n") { "${it.artist}: ${it.title} https://youtu.be/${it.youtube}" }
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Sdílet seznam"))
+            }.apply { textSize = 15f; minHeight = dp(48) }, wide(dp(10)))
+        }
+    }
+
     private fun help(): List<List<View>> {
         fun part(kind: Pic.Kind, title: String, vararg lines: String, steps: Boolean = false) = panel(kind, title) {
             lines.forEachIndexed { i, line ->
@@ -252,7 +289,9 @@ class MainActivity : Activity() {
                 part(Pic.Kind.PLAY, "Žetony a přeskočení",
                     "Hráč řekne interpreta a název nahlas, než kartičku umístí. Po otočení ostatní klepnutím uznají, co bylo správně. Za každou správnou odpověď je jeden žeton.",
                     "Skladbu přeskočí přetažení kartičky na koš. Se zapnutými žetony to stojí ${Table.PRICE} žetony. Skladba, která se nespustila, se mění zdarma.",
-                    "Na tabletu mohou dva hráči sedět proti sobě, každý má osu na své straně."),
+                    "Na tabletu mohou dva hráči sedět proti sobě, každý má osu na své straně.",
+                    "Přerušená hra se uloží a v hlavním menu na ni jde navázat. Skladby, které už zazněly, přijdou na řadu znovu až po vyčerpání výběru.",
+                    "Když hraje jiná píseň nebo odkaz nefunguje, skladbu vyřadí tlačítko v nabídce pod Pauzou."),
             ),
             listOf(
                 part(Pic.Kind.CARDS, "Hrát s kartami", steps = true, lines = arrayOf(
@@ -290,7 +329,7 @@ class MainActivity : Activity() {
     }
 
     private fun refresh() {
-        val songs = filter.pick(list); val all = filter == Filter()
+        val songs = filter.pick(good); val all = filter == Filter()
         if (songs.isNotEmpty()) game.songs = songs
         clear?.visibility = if (all) View.GONE else View.VISIBLE
         count?.text = if (songs.isEmpty()) "Výběru neodpovídá žádná skladba." else if (all) "Všechny skladby: ${songs.size}" else "Ve výběru: ${songs.size} z ${list.size} skladeb"
@@ -303,7 +342,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (skin() != shownLook) open(page)
+        if (skin() != shownLook || saved != shownSaved) open(page)
         showPermit()
         content.visibility = if (Cover.visible) View.INVISIBLE else View.VISIBLE // pod stolem se nic nekreslí
         if (after == null) uncover()
@@ -329,6 +368,12 @@ class MainActivity : Activity() {
             intent.removeExtra(SCAN)
             open(Page.HOME)
             scan()
+        }
+        val again = intent.getIntExtra(AGAIN, 0)
+        if (again > 0) {
+            intent.removeExtra(AGAIN)
+            open(Page.HOME)
+            start(again)
         }
         if (intent.getBooleanExtra(SOUND, false)) {
             intent.removeExtra(SOUND)
@@ -386,7 +431,7 @@ class MainActivity : Activity() {
     }
 
     private fun start(players: Int) {
-        if (filter.pick(list).size < Table.needs(players)) { say("Výběr obsahuje pro tento počet hráčů málo skladeb. Změna je možná v nastavení."); return }
+        if (filter.pick(good).size < Table.needs(players)) { say("Výběr obsahuje pro tento počet hráčů málo skladeb. Změna je možná v nastavení."); return }
         say("")
         load { begin(players) }
     }
@@ -417,11 +462,38 @@ class MainActivity : Activity() {
         table = t
         repeat(players) { game.mark(t.first(it)) }
         game.mark(t.song)
+        keep(t)
         show(t)
         Player.play(applicationContext, t.song)
     }
 
-    private fun show(t: Table) = game.let { g -> Cover.table(this, t, facing, onTurn = g::mark, onEnd = { table = null }) }
+    private fun resumeGame() {
+        if (!ready()) return
+        if (!Cover.allowed(this)) { say("Hra na zařízení vyžaduje povolené zakrytí názvu."); return }
+        val t = saved?.let(::restore) ?: return
+        say("")
+        load {
+            facing = prefs.getBoolean(SAVED_FACING, false)
+            table = t
+            keep(t)
+            show(t)
+            if (t.phase == Table.Phase.PLACING) Player.play(applicationContext, t.song)
+        }
+    }
+
+    /** Ukládá hru po každé změně, aby přežila zavření aplikace. Dohraná se zapomene. */
+    private fun keep(t: Table) {
+        val p = applicationContext.getSharedPreferences("nastaveni", MODE_PRIVATE); val opposite = facing
+        t.changed = {
+            if (t.phase == Table.Phase.OVER) p.edit().remove(SAVED).apply() else p.edit().putString(SAVED, t.save()).putBoolean(SAVED_FACING, opposite).apply()
+        }
+        t.changed()
+    }
+
+    private fun show(t: Table) {
+        val g = game; val p = applicationContext.getSharedPreferences("nastaveni", MODE_PRIVATE)
+        Cover.table(this, t, facing, onTurn = g::mark, onEnd = { table = null }, onBad = { p.edit().putStringSet(BAD, p.getStringSet(BAD, emptySet())!! + it.youtube).apply() })
+    }
 
     private fun scan() {
         if (!ready()) return
@@ -443,6 +515,11 @@ class MainActivity : Activity() {
 
     companion object {
         const val SCAN = "scan"
+        const val AGAIN = "znovu"
+        private const val HEARD = "hralo"
+        private const val BAD = "vadne"
+        private const val SAVED = "hra"
+        private const val SAVED_FACING = "hraNaproti"
         const val UNDER = "podStolem"
         private const val PAGE = "stranka"
         private const val FILTER = "vyber"

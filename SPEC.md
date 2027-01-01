@@ -79,6 +79,7 @@ Automatické rozpoznání řečené odpovědi, iPhone, přihlášení ke Spotify
 - 2026-12-29: Avicii – Wake Me Up podle uživatele hrála jinou píseň, i když název a kanál odkazu seděly. Odkaz je vyměněný za oficiální video s textem z kanálu Avicii.
 - 2026-12-31: na přání uživatele má vítěz ohňostroj a fanfáru. Hudba ztichne, stůl potemní a asi 12 vteřin nad ním vybuchují rakety v rytmu žesťové fanfáry. V hlavním úderu se z jisker složí značka vítěze s korunou a přiletí konfety, při remíze má svou značku každý vítěz. Pak hudba pokračuje. Odkrytá kartička a tlačítko Ukončit hru zůstávají vidět.
 - 2026-12-31: na přání uživatele hrají fanfáru skutečné žestě. Je složená z nahraných tónů trubek, lesních rohů, trombonů a tuby se skutečnými tympány, virblem a činely (Versilian Studios, CC0).
+- 2027-01-01: vylepšení na obecný pokyn uživatele. Rozehraná hra se ukládá a z hlavního menu na ni jde navázat, i po zavření aplikace. Zahrané skladby si aplikace pamatuje i mezi večery, opakují se až po vyčerpání výběru. Vadnou skladbu (hraje jiná píseň, odkaz nefunguje) vyřadí tlačítko v nabídce pod Pauzou, seznam vyřazených je v nastavení, skladby jde vrátit nebo seznam sdílet. Po konci hry je vedle ukončení i tlačítko Hrát znovu se stejnými hráči.
 
 ## Později
 - Jména hráčů, výběr podle počtu zhlédnutí, bodování, verze pro iPhone.

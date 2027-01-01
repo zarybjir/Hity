@@ -10,6 +10,9 @@ class Table(val players: Int, private val deck: List<Song>, private val goal: In
     private val guessed = mutableSetOf<Guess>()
     private var drawn = players
 
+    /** Po každé změně stavu, aby šla rozehraná hra uložit. */
+    var changed: () -> Unit = {}
+
     var turn = 0
         private set
     var phase = Phase.PLACING
@@ -53,6 +56,7 @@ class Table(val players: Int, private val deck: List<Song>, private val goal: In
         line.add(index, song)
         place = index
         phase = if ((correct && line.size >= goal) || drawn == deck.size) Phase.OVER else Phase.SHOWN
+        changed()
     }
 
     fun tokens(player: Int) = purse[player]
@@ -62,6 +66,7 @@ class Table(val players: Int, private val deck: List<Song>, private val goal: In
     fun guess(what: Guess) {
         if (!bonus || phase != Phase.SHOWN) return
         if (guessed.add(what)) purse[turn]++ else { guessed.remove(what); purse[turn]-- }
+        changed()
     }
 
     /** V balíčku je skladba na výměnu. */
@@ -72,6 +77,7 @@ class Table(val players: Int, private val deck: List<Song>, private val goal: In
         if (phase != Phase.PLACING || !more || purse[turn] < price) return false
         purse[turn] -= price
         song = deck[drawn++]
+        changed()
         return true
     }
 
@@ -84,6 +90,14 @@ class Table(val players: Int, private val deck: List<Song>, private val goal: In
         place = -1
         correct = false
         phase = Phase.PLACING
+        changed()
+    }
+
+    /** Celý stav jako text, skladby zastupují ID videí. */
+    fun save(): String {
+        fun ids(songs: List<Song>) = songs.joinToString(",") { it.youtube }
+        return (listOf(listOf(players, goal, bonus, turn, phase, place, correct, first).joinToString(","), purse.joinToString(","), guessed.joinToString(","),
+            ids(deck.take(players)), song.youtube, ids(deck.drop(drawn))) + hands.map(::ids)).joinToString("\n")
     }
 
     /** Stav hry slovy pro čtečku obrazovky. */
@@ -93,6 +107,22 @@ class Table(val players: Int, private val deck: List<Song>, private val goal: In
 
     companion object {
         const val GOAL = 10
+
+        /** Obnoví hru uloženou přes [save]. Vrací null, když text nesedí nebo některá vyložená skladba už v seznamu není. */
+        fun load(text: String, songs: Map<String, Song>): Table? = runCatching {
+            val line = text.split("\n")
+            fun parts(i: Int) = line[i].split(",").filter { it.isNotEmpty() }
+            val (players, goal, bonus, turn) = parts(0)
+            val (phase, place, correct, first) = parts(0).drop(4)
+            val deck = parts(3).map(songs::getValue) + songs.getValue(line[4]) + parts(5).mapNotNull { songs[it] }
+            Table(players.toInt(), deck, goal.toInt(), bonus.toBooleanStrict()).also { t ->
+                t.turn = turn.toInt(); t.phase = Phase.valueOf(phase); t.place = place.toInt(); t.correct = correct.toBooleanStrict(); t.first = first.toBooleanStrict()
+                parts(1).forEachIndexed { i, n -> t.purse[i] = n.toInt() }
+                parts(2).forEach { t.guessed += Guess.valueOf(it) }
+                t.hands.forEachIndexed { i, h -> h.clear(); h += parts(6 + i).map(songs::getValue) }
+                check(t.turn in 0 until t.players && t.hands.all { it.isNotEmpty() } && (t.phase == Phase.PLACING || t.hand[t.place] === t.song))
+            }
+        }.getOrNull()
         const val MAX_PLAYERS = 8
         const val PRICE = 2 // žetony za přeskočení
 
